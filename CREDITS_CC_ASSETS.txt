@@ -1,0 +1,12 @@
+Original 3D Stylized Assets & Open-Source Libraries — 《3D星穹机甲：元素割草》
+=============================================================================
+
+1. 3D Models & Textures (100% Original Sculpted in Blender 4.2 + Procedural Python PIL):
+   - hero_mecha.gltf, enemy_roller.gltf, enemy_dasher.gltf, enemy_shield.gltf,
+     enemy_mortar.gltf, boss_titan.gltf, env_props.gltf
+   - tex_stone_floor.jpg, tex_stone_normal.jpg
+   - Offline 44.1 kHz MP3 SFX (assets/sfx/*.mp3)
+
+2. Open-Source Runtime Dependencies:
+   - Three.js r160.1 (MIT License) — vendor/three/
+   - Noto Sans SC Subset (SIL Open Font License 1.1) — fonts/NotoSansSC-Subset.ttf

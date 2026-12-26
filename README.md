@@ -1,0 +1,70 @@
+# 《3D星穹机甲：元素割草》
+
+面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **1.34 MB**（远低于 4 MB 限额）。
+
+## 当前版本（v8）已实装核心特性
+
+- **统一风格化原创 3D 资产**（`assets/models/` + `assets/vfx/`）：7 组 Blender 4.2 原创圆润风格化模型（悬停双臂机甲、爆裂晶虫、猩红刃蜂、重盾晶卫、炎核炮蛛、巨角泰坦 Boss、神殿石柱/掩体墙/熔岩油桶/绿洲树/晶簇），搭配 13 张手绘羽化 VFX 贴图与 1024×1024 `PCFShadowMap` 实时阴影。
+- **36m × 36m 阳光浮岛立体游乐场**（`arena-stage.js`）：
+  - **4 座超速弹射跳板**（`JUMP_PADS`）：踩上空中无敌抛物飞跃半图，落地 6.6m 震地暴击清怪。
+  - **神殿祝福祭坛**（2.2s 占点）：轮换触发 **泰坦巨神化（8s 1.72× 变大无敌踩怪）**、**全图时空停滞（6s 冻结敌怪与敌弹）**、**星穹全息分身（12s 同步齐射）**、**黄金狂潮（+120金 + 满必杀 + 吸星）**。
+  - **6 座掩体墙 + 6 桶链爆空投熔岩油桶 + 动态浮岛/飞瀑/火盆/旗帜**。
+- **手机端操控与爽感战斗**（`scenes/detail.js`）：
+  - **动态跟手浮动摇杆**：按钮外全屏单/双手可滑，超 46px 底盘平滑跟手，反拉零延迟；四角贴墙相机全量锁定在 `[0.35..0.65]` 视野内不丢人。
+  - **冲刺斩弹反杀**：冲刺穿怪撞伤、撞过敌弹直接弹反成金色穿透追踪重弹并 +15% 必杀。
+  - **双段黑洞大招**：先放 3D 旋转黑洞聚怪，再降 7 连星穹陨星精准清场。
+  - **8 种实感 3D 武器 + 4 大双技能羁绊共鸣**（磁暴超导 / 烈焰风暴 / 蜂群歼灭 / 星穹超载）+ 升级三选一每局 2 次免费刷新。
+  - **9 大主线关（3 世界）+ 无尽狂潮 + 4 套机甲涂装 + 6 项永久成长 + 8 项悬赏领金 + 变异紫金精英怪 + 黄金财宝虫/3D幸运宝箱 + 天降空投补给 + 第 3 波随机奇遇事件** + `dy` 云存档 v4。
+- **Feed 沉浸流**（`scenes/feed.js`）：纯单击触发黑洞雷火吸星爆清，自绘高对比主按钮进入详情页。
+
+## 文件结构
+
+| 文件 / 目录 | 职责 |
+|---|---|
+| `main.js` | 总入口：Feed/Detail 生命周期切换、`dy.deferFeedReady()`、安全区监听、字体与云存档加载 |
+| `scenes/feed.js` | Feed 沉浸流场景（纯单击，严禁拖动/弹窗） |
+| `scenes/detail.js` | Detail 完整肉鸽玩法、动态摇杆、3D 机关、AI、羁绊、悬赏、Boss 与结算 |
+| `arena-stage.js` | Three.js r160 3D 舞台引擎、镜头跟随、阴影、羽化 VFX、黑洞/跳板/祭坛/分身/投射物与碰撞 |
+| `view.js` | WebGLRenderer + 渐变天空穹顶 + Canvas2D HUD、三选一、三标签营地、结算卡与边缘指引 |
+| `game-data.js` | 3 世界、9 关卡 + 无尽生成器、4 涂装、8 武器、4 羁绊、6 永久强化、8 悬赏与 5 敌种数值 |
+| `cloud-progress.js` | `dy` 云存档 v4 读写与防抖刷盘（兼容 v3） |
+| `audio.js` | 离线 44.1 kHz MP3 音效播放与 `dy.vibrateShort` 震动 |
+| `safe-layout.js` / `pointer-coordinates.js` | 抖音安全区对称居中与标准 `clientX/Y` 触控换算 |
+| `assets/models/` / `assets/vfx/` / `assets/sfx/` | GLTF/BIN 3D 模型、手绘羽化 VFX 贴图与离线音效 |
+| `fonts/NotoSansSC-Subset.ttf` | 自动裁剪的中文字体子集（含 791 字形，新增中文文案后务必重建） |
+| `vendor/three/` | 固定 Three.js `r160`（零 npm 依赖，严禁外链） |
+
+## 接力开发必读铁律（抖音小站CLI 契约）
+
+1. **严禁使用不在抖音 Canvas2D 合同内的 API**：禁止 `ctx.clip()`、禁止在 `rgba(...)` 填充后直接 `createLinearGradient`（会触发 `container.canvas2d-gradient-alpha-bleed`）、禁止每帧新建离屏 Canvas、禁止 `window.addEventListener('keydown', ...)`、禁止读取 `event.canvasX/Y`（统一走 `pointer-coordinates.js`）。
+2. **新增或修改任何中文文案后必须重建字体子集**，否则真机/模拟器会出现中文方框（`NotoSansSC-Subset.ttf` 仅含扫描到的字形）。
+3. **本机 CLI 路径与验收命令**（Windows PowerShell 5.1，务必传规范 `D:` 路径，勿加 `--lane`）：
+
+```powershell
+$cli = 'C:\Users\Administrator\AppData\Local\Programs\douyin-interact-bridge-cli\douyin-interact-bridge-cli.exe'
+$proj = 'D:\SystemMigration\antigravity_scratch\douyin-3d-alchemy-hunter'
+$chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+
+# 1. 静态检查与打包
+& $cli check $proj --json
+& $cli pack $proj --json
+
+# 2. 双 DPR 无头完整自检（必须用本机 Chrome 159，勿用默认旧版 HeadlessChrome）
+$zip = "$proj\.douyin-interact-bridge-cli\douyin-interact-content.zip"
+& $cli preview $zip --scene feed --dpr both --json --no-open --port 0 --selftest-browser $chrome
+& $cli preview $zip --scene detail --dpr both --json --no-open --port 0 --selftest-browser $chrome
+
+# 3. 本地模拟器交互预览
+& $cli preview $zip --scene feed --no-open
+```
+
+4. **当前已验证基线**：
+   - `check` 与 `pack`：`ok: true`、`errors: []`（其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错）。
+   - Chrome 159 双 DPR（1×/2×）9 步自检与独立 Detail 冷启动：`ok: true`、`errors: []`、全 5 阶段 `dpr_layout_mismatch: false`。
+   - **尚未执行**：抖音 APP 真机扫码/调试验收、平台 `upload` 与 `publish`（目标账号「啤酒肚老头」，待玩法打磨满意后再由用户确认上传发布）。
+
+## 下一步可继续扩展的方向（供接力 AI 参考）
+
+- **更多 Boss 差异化机制**：3 大世界 Boss（熔核巨角霸王 / 赤炎炼狱魔像 / 冰冠星穹泰坦）可拆出各自专属技能（如激光横扫、岩浆柱墙、冰霜暴风雪）。
+- **局内 BGM 循环乐曲**：目前已有 18 组离线打击/反应音效，可补 1 首轻量压缩（`< 250 KB`）的循环合成器电子战歌 MP3 并在 `audio.js` 接入自动播放与静音联动。
+- **武器可视化与图鉴手感细节**：例如给 4 大羁绊加专属 HUD 羁绊图标条、给弹射跳板落点加地面目标红蓝瞄准圈、增加「无伤通关 / 极速通关」额外悬赏与排行榜本地记录。
