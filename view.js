@@ -888,17 +888,17 @@ export function createView(canvas) {
       }
     }
 
-    // Subtle transient banner (Wave clear / Boss incoming / Multi-kill callout — cleanly below Toughness/Synergy/Combo strip!)
+    // Subtle transient banner (Wave clear / Boss incoming / Multi-kill callout — pinned high in upper HUD band, clear of center combat popups!)
     if (model.banner && model.banner.alpha > 0.02) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, model.banner.alpha);
-      const banY = safe.top + (model.boss ? 156 : 114 + synOffset);
-      const banW = Math.min(250, barW);
-      drawPill(ctx, topBand.cx - banW / 2, banY, banW, 34, {
-        radius: 17, fill: 'rgba(14, 22, 40, 0.82)', stroke: model.banner.color || '#ffd166', lineWidth: 2,
+      const banY = safe.top + (model.boss ? 124 : 84 + synOffset);
+      const banW = Math.min(238, barW);
+      drawPill(ctx, topBand.cx - banW / 2, banY, banW, 30, {
+        radius: 15, fill: 'rgba(14, 22, 40, 0.84)', stroke: model.banner.color || '#ffd166', lineWidth: 1.8,
       });
-      drawText(ctx, model.banner.text, topBand.cx, banY + 17, banW - 20, 22, {
-        font, maxSize: 15, minSize: 11, color: model.banner.color || '#ffd166',
+      drawText(ctx, model.banner.text, topBand.cx, banY + 15, banW - 18, 20, {
+        font, maxSize: 14, minSize: 10, color: model.banner.color || '#ffd166',
       });
       ctx.restore();
     }

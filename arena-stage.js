@@ -32,13 +32,13 @@ function lerpAngle(a, b, t) {
   return a + diff * t;
 }
 
-function applyFresnelRim(mat, rimHex = 0x5ce8ff, power = 2.6, strength = 0.58) {
+function applyFresnelRim(mat, rimHex = 0x5ce8ff, power = 2.8, strength = 0.62) {
   if (!mat || !mat.isMeshStandardMaterial) return;
   const uRimCol = { value: new Color(rimHex) };
   const uRimPow = { value: power };
   const uRimStr = { value: strength };
   mat.userData.rimUniforms = { uRimCol, uRimPow, uRimStr };
-  mat.customProgramCacheKey = () => 'v11-fresnel-rim';
+  mat.customProgramCacheKey = () => 'v13-stylized-cel-pbr';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uRimCol = uRimCol;
     shader.uniforms.uRimPow = uRimPow;
@@ -50,8 +50,16 @@ function applyFresnelRim(mat, rimHex = 0x5ce8ff, power = 2.6, strength = 0.58) {
       )
       .replace(
         '#include <dithering_fragment>',
-        'float vRimDot = 1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);\n'
-        + 'gl_FragColor.rgb += uRimCol * pow(vRimDot, uRimPow) * uRimStr;\n'
+        'vec3 vStylN = normalize(vNormal);\n'
+        + 'vec3 vStylV = normalize(vViewPosition);\n'
+        + 'float vRimDot = 1.0 - clamp(abs(dot(vStylN, vStylV)), 0.0, 1.0);\n'
+        + 'float vLitSide = smoothstep(-0.15, 0.65, dot(vStylN, normalize(vec3(0.45, 0.72, 0.52))));\n'
+        + 'float vStylLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));\n'
+        + 'float vShadowLift = 1.0 - smoothstep(0.08, 0.42, vStylLuma);\n'
+        + 'gl_FragColor.rgb += vec3(0.045, 0.075, 0.145) * vShadowLift * 0.52;\n'
+        + 'float vEdgeDark = smoothstep(0.58, 0.92, vRimDot) * (1.0 - vLitSide * 0.68);\n'
+        + 'gl_FragColor.rgb *= (1.0 - vEdgeDark * 0.34);\n'
+        + 'gl_FragColor.rgb += uRimCol * pow(vRimDot, uRimPow) * uRimStr * (0.24 + 0.76 * vLitSide);\n'
         + '#include <dithering_fragment>',
       );
   };
@@ -193,23 +201,71 @@ export function createArenaStage(view) {
   const geoMagmaCol = new CylinderGeometry(0.68, 1.08, 8.6, 8, 1, true);
   const geoTrailCone = new ConeGeometry(0.12, 1.10, 6);
   geoTrailCone.rotateX(Math.PI / 2);
-  // v12 Commercial Stylized 3D Volumetric VFX Geometries (3D comic clouds, 3D crescent slash blade, 3D spark shards)
-  const geoComicPuff = new SphereGeometry(0.52, 12, 9);
+  // v13 Commercial Stylized 3D Volumetric VFX Geometries (4-lobe clustered comic clouds, vertex-colored gradient crescent slash, 3D spark shards)
+  function createClusteredCloudGeo() {
+    const lobes = [
+      { ox: 0.00, oy: 0.06, oz: 0.00, sx: 1.05, sy: 0.92, sz: 1.05 },
+      { ox: 0.28, oy: -0.05, oz: 0.14, sx: 0.72, sy: 0.66, sz: 0.72 },
+      { ox: -0.26, oy: -0.02, oz: 0.17, sx: 0.68, sy: 0.62, sz: 0.68 },
+      { ox: 0.04, oy: 0.03, oz: -0.26, sx: 0.66, sy: 0.60, sz: 0.66 },
+    ];
+    const unit = new SphereGeometry(0.36, 9, 7);
+    const uPos = unit.attributes.position;
+    const uNorm = unit.attributes.normal;
+    const uIdx = unit.index;
+    const vCount = uPos.count;
+    const pos = new Float32Array(vCount * lobes.length * 3);
+    const norm = new Float32Array(vCount * lobes.length * 3);
+    const idx = [];
+    for (let l = 0; l < lobes.length; l++) {
+      const lb = lobes[l];
+      const baseV = l * vCount;
+      for (let i = 0; i < vCount; i++) {
+        const o3 = (baseV + i) * 3;
+        pos[o3]     = uPos.getX(i) * lb.sx + lb.ox;
+        pos[o3 + 1] = uPos.getY(i) * lb.sy + lb.oy;
+        pos[o3 + 2] = uPos.getZ(i) * lb.sz + lb.oz;
+        norm[o3]     = uNorm.getX(i);
+        norm[o3 + 1] = uNorm.getY(i);
+        norm[o3 + 2] = uNorm.getZ(i);
+      }
+      for (let k = 0; k < uIdx.count; k++) idx.push(baseV + uIdx.getX(k));
+    }
+    unit.dispose();
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    g.setAttribute('normal', new BufferAttribute(norm, 3));
+    g.setIndex(idx);
+    return g;
+  }
+  const geoComicPuff = createClusteredCloudGeo();
   const geoSparkShard = new OctahedronGeometry(0.13, 0);
   geoSparkShard.scale(0.55, 0.55, 2.4);
-  // True 3D Curved Tapered Crescent Slash Ribbon (replaces flat 2D slash sticker!)
-  function createCrescentSlashGeo(innerR = 1.95, outerR = 3.15, arcSpan = Math.PI * 0.88, segs = 22) {
+  // True 3D Curved Tapered Crescent Slash Ribbon with Vertex-Color Gradient (blazing tip -> transparent tail!)
+  function createCrescentSlashGeo(innerR = 1.95, outerR = 3.15, arcSpan = Math.PI * 0.88, segs = 24) {
     const pos = [];
+    const col = [];
     const idx = [];
     for (let i = 0; i <= segs; i++) {
-      const u = i / segs;
+      const u = i / segs; // 0 = trailing tail, 1 = leading blade tip
       const a = -arcSpan * 0.5 + u * arcSpan;
       const taper = Math.sin(u * Math.PI);
-      const rIn = innerR + (outerR - innerR) * (1 - taper) * 0.52;
-      const rOut = outerR - (outerR - innerR) * (1 - taper) * 0.12;
+      const rIn = innerR + (outerR - innerR) * (1 - taper) * 0.54;
+      const rOut = outerR - (outerR - innerR) * (1 - taper) * 0.10;
       const yLift = taper * 0.24;
       pos.push(Math.cos(a) * rIn, -yLift * 0.35, Math.sin(a) * rIn);
       pos.push(Math.cos(a) * rOut, yLift, Math.sin(a) * rOut);
+      // Smooth exponential fade at tail, blazing white-gold near leading tip
+      const lead = Math.pow(u, 1.55) * (0.28 + 0.72 * Math.pow(taper, 0.55));
+      const hot = Math.pow(u, 2.6);
+      // Inner edge: softer golden-amber fade
+      col.push(lead * 0.55, lead * 0.38, lead * 0.14);
+      // Outer cutting edge: blazing white-gold tip -> rich gold mid -> dark tail
+      col.push(
+        Math.min(1.0, lead * (0.95 + 0.25 * hot)),
+        Math.min(1.0, lead * (0.78 + 0.32 * hot)),
+        Math.min(1.0, lead * (0.34 + 0.66 * hot))
+      );
       if (i < segs) {
         const b = i * 2;
         idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
@@ -217,6 +273,7 @@ export function createArenaStage(view) {
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
     g.setIndex(idx);
     g.computeVertexNormals();
     return g;
@@ -430,22 +487,62 @@ export function createArenaStage(view) {
     cloudSprites.push({ sp, speed: cs.sp, baseY: cs.y, seed: cs.x });
   }
 
-  // Lush Stylized Perimeter Moss Shrubs along courtyard stone curbs
-  const shrubMat = new MeshStandardMaterial({ color: 0x4db848, roughness: 0.72, metalness: 0.04 });
-  const shrubHiMat = new MeshStandardMaterial({ color: 0x76d95c, roughness: 0.68, metalness: 0.04 });
+  // v13 Sculpted Multi-Lobed Faceted Perimeter Shrubs + Golden Energy Buds (OctahedronGeometry is natively flat-faceted, zero extra shader permutation!)
+  const geoFacetLeaf = new OctahedronGeometry(0.55, 1);
+  const geoBud = new OctahedronGeometry(0.11, 0);
+  const shrubMat = new MeshStandardMaterial({ color: 0x3b8c42, roughness: 0.78, metalness: 0.04 });
+  const shrubHiMat = new MeshStandardMaterial({ color: 0x6ec24e, roughness: 0.72, metalness: 0.04 });
+  const shrubBudMat = new MeshStandardMaterial({ color: 0xffe066, emissive: 0xffb828, emissiveIntensity: 0.65, roughness: 0.35, metalness: 0.1 });
   const shrubSpots = [
     [-11.5, -18.0], [11.5, -18.0], [-18.0, -11.5], [18.0, -11.5],
     [-18.0, 11.5], [18.0, 11.5], [-18.0, -4.0], [18.0, -4.0],
     [-18.0, 4.0], [18.0, 4.0], [-8.2, -18.1], [8.2, -18.1],
   ];
-  for (const [sx, sz] of shrubSpots) {
+  for (let si = 0; si < shrubSpots.length; si++) {
+    const [sx, sz] = shrubSpots[si];
     const sg = new Group();
-    sg.position.set(sx, 0.32, sz);
-    const b1 = new Mesh(geoSphere, shrubMat); b1.scale.set(0.68, 0.48, 0.62); b1.castShadow = true;
-    const b2 = new Mesh(geoSphere, shrubHiMat); b2.position.set(0.32, 0.16, 0.14); b2.scale.set(0.42, 0.36, 0.42);
-    const b3 = new Mesh(geoSphere, shrubMat); b3.position.set(-0.34, 0.08, -0.1); b3.scale.set(0.45, 0.34, 0.45);
-    sg.add(b1, b2, b3);
+    sg.position.set(sx, 0.28, sz);
+    sg.rotation.y = si * 1.13;
+    const b1 = new Mesh(geoFacetLeaf, shrubMat); b1.scale.set(1.22, 0.84, 1.10); b1.castShadow = true; b1.receiveShadow = true;
+    const b2 = new Mesh(geoFacetLeaf, shrubHiMat); b2.position.set(0.36, 0.22, 0.16); b2.scale.set(0.78, 0.68, 0.74); b2.rotation.y = 0.7; b2.castShadow = true;
+    const b3 = new Mesh(geoFacetLeaf, shrubMat); b3.position.set(-0.38, 0.10, -0.14); b3.scale.set(0.84, 0.62, 0.78); b3.rotation.y = 1.9;
+    const b4 = new Mesh(geoFacetLeaf, shrubHiMat); b4.position.set(-0.08, 0.34, 0.24); b4.scale.set(0.56, 0.48, 0.54); b4.rotation.y = 2.6;
+    const bud1 = new Mesh(geoBud, shrubBudMat); bud1.position.set(0.24, 0.50, 0.22);
+    const bud2 = new Mesh(geoBud, shrubBudMat); bud2.position.set(-0.26, 0.38, -0.06);
+    sg.add(b1, b2, b3, b4, bud1, bud2);
     islandGroup.add(sg);
+  }
+
+  // v13 Zero-Collision Floor Micro-Details (weathered stone rubble, cracked flagstone accents & moss corners)
+  const microRubbleMat = new MeshStandardMaterial({ color: 0xb99d7a, roughness: 0.88, metalness: 0.04 });
+  const microMossMat = new MeshStandardMaterial({ color: 0x4d9444, roughness: 0.84, metalness: 0.02 });
+  const microCrackMat = new MeshBasicMaterial({ map: vfxTex.scorch, color: 0x5c4632, transparent: true, opacity: 0.26, depthWrite: false });
+  const microSpecs = [
+    { x: -13.2, z: -13.6, t: 'rubble', s: 1.0 }, { x:  13.6, z: -12.8, t: 'rubble', s: 1.15 },
+    { x: -14.8, z:   8.4, t: 'moss',   s: 1.0 }, { x:  14.4, z:   9.2, t: 'moss',   s: 1.1 },
+    { x:  -7.2, z: -12.4, t: 'crack',  s: 1.5 }, { x:   8.8, z:   7.6, t: 'crack',  s: 1.7 },
+    { x:  -9.6, z:   6.8, t: 'crack',  s: 1.4 }, { x:   6.4, z: -11.8, t: 'rubble', s: 0.9 },
+    { x: -15.6, z:  -3.2, t: 'moss',   s: 0.95 }, { x:  15.2, z:  -2.4, t: 'rubble', s: 1.05 },
+  ];
+  for (let mi = 0; mi < microSpecs.length; mi++) {
+    const ms = microSpecs[mi];
+    if (ms.t === 'crack') {
+      const cr = new Mesh(geoQuadFlat, microCrackMat);
+      cr.position.set(ms.x, 0.022, ms.z);
+      cr.rotation.y = mi * 1.47;
+      cr.scale.setScalar(ms.s);
+      islandGroup.add(cr);
+    } else {
+      const mg = new Group();
+      mg.position.set(ms.x, 0.03, ms.z);
+      mg.rotation.y = mi * 1.25;
+      const mat = ms.t === 'moss' ? microMossMat : microRubbleMat;
+      const p1 = new Mesh(geoRockChunk, mat); p1.scale.set(0.95 * ms.s, 0.34 * ms.s, 0.82 * ms.s);
+      const p2 = new Mesh(geoRockChunk, microRubbleMat); p2.position.set(0.28 * ms.s, 0, 0.16 * ms.s); p2.scale.set(0.55 * ms.s, 0.26 * ms.s, 0.48 * ms.s);
+      const p3 = new Mesh(geoRockChunk, mat); p3.position.set(-0.24 * ms.s, 0, -0.18 * ms.s); p3.scale.set(0.42 * ms.s, 0.22 * ms.s, 0.52 * ms.s);
+      mg.add(p1, p2, p3);
+      islandGroup.add(mg);
+    }
   }
 
   // Animated Stylized Brazier Torch Flames + Warm Additive Glow Halos atop Gateway, Flank & Corner Obelisks!
@@ -519,19 +616,31 @@ export function createArenaStage(view) {
   skyHalo.rotation.x = Math.PI * 0.36;
   islandGroup.add(skyHalo);
 
-  // Feathered Golden Sunbeams (God-Rays using soft beam_streak texture, ZERO hard cone edges!)
+  // Feathered Golden Sunbeams (God-Rays using soft beam_streak texture + sunlit ground patches!)
   const rayMat = new MeshBasicMaterial({
-    map: vfxTex.beam, color: 0xfff0b0, transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false, side: DoubleSide,
+    map: vfxTex.beam, color: 0xfff0b0, transparent: true, opacity: 0.19, blending: AdditiveBlending, depthWrite: false, side: DoubleSide,
   });
   const rayGeo = new PlaneGeometry(6.2, 24);
+  const sunPatchMat = new MeshBasicMaterial({
+    map: vfxTex.glow, color: 0xffe8a4, transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false,
+  });
   const sunRays = [];
-  for (const [rx, rz, sc] of [[8.2, -23.5, 1.0], [-2.2, -25.5, 1.25], [14.2, -20.0, 0.88]]) {
+  for (const [rx, rz, sc, px, pz] of [
+    [8.2, -23.5, 1.0,  5.5, -8.5],
+    [-2.2, -25.5, 1.25, -4.8, -5.2],
+    [14.2, -20.0, 0.88, 10.2, 3.2],
+  ]) {
     const rm = new Mesh(rayGeo, rayMat);
     rm.position.set(rx, 8.8, rz);
     rm.rotation.z = 0.34;
     rm.scale.setScalar(sc);
     islandGroup.add(rm);
     sunRays.push({ m: rm, seed: rx });
+    const patch = new Mesh(geoQuadFlat, sunPatchMat);
+    patch.position.set(px, 0.025, pz);
+    patch.scale.set(5.4 * sc, 1, 3.8 * sc);
+    patch.rotation.y = 0.42;
+    islandGroup.add(patch);
   }
 
   // 6 Floating Satellite Diorama Islets surrounding the expanded 36m arena
@@ -577,31 +686,58 @@ export function createArenaStage(view) {
   const dustMotes = new Points(pGeo, pMat);
   islandGroup.add(dustMotes);
 
-  // -------------------- 4 Kinetic Arena Jump Pads (True 3D Beveled Turbine Pad + Rotating 3D Energy Ring!) --------------------
-  const padGeoBase = new CylinderGeometry(1.18, 1.38, 0.18, 8);
-  const padGeoCore = new CylinderGeometry(0.84, 0.84, 0.22, 8);
-  const padBaseMat = new MeshStandardMaterial({ color: 0x2a3b58, metalness: 0.62, roughness: 0.30 });
+  // -------------------- 4 Kinetic Arena Jump Pads (v13 Dark-Steel Rune Catapult + 4 Corner Clamps + Dual Counter-Rotating Rings + Floating Holo Arrow!) --------------------
+  const padGeoBase = new CylinderGeometry(1.18, 1.44, 0.22, 8);
+  const padGeoBevel = new CylinderGeometry(1.02, 1.18, 0.09, 8);
+  const padGeoCore = new CylinderGeometry(0.80, 0.84, 0.24, 8);
+  const padGeoClamp = new BoxGeometry(0.32, 0.22, 0.42);
+  const padGeoArrow = new ConeGeometry(0.28, 0.42, 4);
+  const padBaseMat = new MeshStandardMaterial({ color: 0x1e2838, metalness: 0.72, roughness: 0.28 });
+  const padClampMat = new MeshStandardMaterial({ color: 0xc29242, metalness: 0.65, roughness: 0.34 });
   const jumpPadMeshes = JUMP_PADS.map((jp) => {
     const g = new Group();
     g.position.set(jp.x, 0.06, jp.z);
     const base = new Mesh(padGeoBase, padBaseMat);
     base.castShadow = true; base.receiveShadow = true;
-    const coreMat = new MeshStandardMaterial({ color: 0x22f0ff, emissive: 0x18d8ff, emissiveIntensity: 1.25, roughness: 0.18, metalness: 0.35 });
+    const bevel = new Mesh(padGeoBevel, padBaseMat);
+    bevel.position.y = 0.14;
+    const coreMat = new MeshStandardMaterial({ color: 0x1eeeff, emissive: 0x16d2ff, emissiveIntensity: 1.35, roughness: 0.16, metalness: 0.38 });
     const core = new Mesh(padGeoCore, coreMat);
-    core.position.y = 0.02;
+    core.position.y = 0.05;
+    for (let ci = 0; ci < 4; ci++) {
+      const ca = (ci * Math.PI) / 2 + Math.PI / 4;
+      const clamp = new Mesh(padGeoClamp, padClampMat);
+      clamp.position.set(Math.cos(ca) * 1.12, 0.13, Math.sin(ca) * 1.12);
+      clamp.rotation.y = -ca;
+      clamp.castShadow = true;
+      g.add(clamp);
+    }
     const ringMat = new MeshBasicMaterial({
-      color: 0x38f6ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false,
+      color: 0x38f6ff, transparent: true, opacity: 0.86, blending: AdditiveBlending, depthWrite: false,
     });
     const ring = new Mesh(geoTorusRing, ringMat);
-    ring.position.y = 0.26; ring.scale.setScalar(1.08);
+    ring.position.y = 0.28; ring.scale.setScalar(1.06);
+    const ring2Mat = new MeshBasicMaterial({
+      color: 0xffd258, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false,
+    });
+    const ring2 = new Mesh(geoTorusRing, ring2Mat);
+    ring2.position.y = 0.36; ring2.scale.setScalar(0.76);
+    const arrowMat = new MeshBasicMaterial({
+      color: 0x62f8ff, transparent: true, opacity: 0.78, blending: AdditiveBlending, depthWrite: false,
+    });
+    const arrow = new Group();
+    const arrTop = new Mesh(padGeoArrow, arrowMat); arrTop.position.y = 0.26;
+    const arrBot = new Mesh(padGeoArrow, arrowMat); arrBot.scale.setScalar(0.74); arrBot.position.y = -0.04;
+    arrow.add(arrTop, arrBot);
+    arrow.position.y = 0.82;
     const glowMat = new SpriteMaterial({
-      map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.48, blending: AdditiveBlending, depthWrite: false,
+      map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.44, blending: AdditiveBlending, depthWrite: false,
     });
     const glow = new Sprite(glowMat);
-    glow.position.y = 0.55; glow.scale.setScalar(2.1);
-    g.add(base, core, ring, glow);
+    glow.position.y = 0.55; glow.scale.setScalar(2.0);
+    g.add(base, bevel, core, ring, ring2, arrow, glow);
     islandGroup.add(g);
-    return { g, coreMat, ring, ringMat, glow, glowMat, x: jp.x, z: jp.z, ready: true };
+    return { g, coreMat, ring, ringMat, ring2, ring2Mat, arrow, arrowMat, glow, glowMat, x: jp.x, z: jp.z, ready: true };
   });
 
   function setJumpPadStates(cds) {
@@ -609,9 +745,12 @@ export function createArenaStage(view) {
       const jp = jumpPadMeshes[i];
       const ready = !(cds && cds[i] > 0);
       jp.ready = ready;
-      jp.coreMat.color.setHex(ready ? 0x22f0ff : 0x3b4a62);
+      jp.coreMat.color.setHex(ready ? 0x1eeeff : 0x3b4a62);
+      jp.coreMat.emissiveIntensity = ready ? 1.35 : 0.15;
       jp.ringMat.color.setHex(ready ? 0x38f6ff : 0x5c6d88);
-      jp.glowMat.opacity = ready ? 0.55 : 0.12;
+      jp.ring2Mat.opacity = ready ? 0.72 : 0.14;
+      jp.arrow.visible = ready;
+      jp.glowMat.opacity = ready ? 0.44 : 0.10;
     }
   }
 
@@ -1107,19 +1246,32 @@ export function createArenaStage(view) {
   heroGroup.add(heroTiltPivot);
   worldRoot.add(heroGroup);
 
-  // True 3D Luminous Energy Torus + Translucent 3D Hemisphere Shield Dome under Hero (replaces flat ground sticker!)
+  // v13 Sleek Low-Saturation Dual-Arc Segmented Tactical Ring + Translucent 3D Hemisphere Shield Dome under Hero
+  const geoHeroArc = new TorusGeometry(1.0, 0.028, 6, 22, Math.PI * 0.74);
+  geoHeroArc.rotateX(Math.PI / 2);
+  const geoHeroTick = new BoxGeometry(0.14, 0.025, 0.045);
   const heroRingMat = new MeshBasicMaterial({
-    color: 0x22eeff, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false,
+    color: 0x38d8f0, transparent: true, opacity: 0.56, blending: AdditiveBlending, depthWrite: false,
   });
-  const heroRing = new Mesh(geoTorusRing, heroRingMat);
-  heroRing.position.y = 0.09;
-  heroRing.scale.setScalar(0.86);
+  const heroRing = new Group();
+  const hArc1 = new Mesh(geoHeroArc, heroRingMat);
+  const hArc2 = new Mesh(geoHeroArc, heroRingMat); hArc2.rotation.y = Math.PI;
+  heroRing.add(hArc1, hArc2);
+  for (let ti = 0; ti < 4; ti++) {
+    const ta = ti * Math.PI * 0.5 + Math.PI * 0.37;
+    const tk = new Mesh(geoHeroTick, heroRingMat);
+    tk.position.set(Math.cos(ta) * 1.05, 0, Math.sin(ta) * 1.05);
+    tk.rotation.y = -ta;
+    heroRing.add(tk);
+  }
+  heroRing.position.y = 0.075;
+  heroRing.scale.setScalar(0.92);
   const heroSoftGlowMat = new MeshBasicMaterial({
-    map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.24, blending: AdditiveBlending, depthWrite: false,
+    map: vfxTex.glow, color: 0x22d4ee, transparent: true, opacity: 0.16, blending: AdditiveBlending, depthWrite: false,
   });
   const heroSoftGlow = new Mesh(geoQuadFlat, heroSoftGlowMat);
-  heroSoftGlow.position.y = 0.048;
-  heroSoftGlow.scale.setScalar(1.25);
+  heroSoftGlow.position.y = 0.046;
+  heroSoftGlow.scale.setScalar(1.15);
   const heroDomeMat = new MeshBasicMaterial({
     color: 0xffd138, transparent: true, opacity: 0.16, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
   });
@@ -1141,11 +1293,11 @@ export function createArenaStage(view) {
   const thrustGlow = new Sprite(thrustGlowMat); thrustGlow.position.set(0, -0.32, 0.24); thrustGlow.scale.setScalar(0.82);
   thrusterPivot.add(thrustL, thrustR, thrustGlow);
 
-  // v12 True 3D Curved Tapered Crescent Blade-Slash Meshes for Orbiting Sawblades (zero 2D stickers!)
+  // v13 True 3D Curved Tapered Crescent Blade-Slash Meshes with Vertex-Color Gradient (blazing tip -> transparent tail!)
   const sawArcGroup = new Group();
   sawArcGroup.visible = false;
   const sawOrbitMat = new MeshBasicMaterial({
-    color: 0xffbe2b, transparent: true, opacity: 0.62, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.86, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
   });
   const sawArc1 = new Mesh(geoSlashArc3D, sawOrbitMat); sawArc1.rotation.z = 0.12;
   const sawArc2 = new Mesh(geoSlashArc3D, sawOrbitMat); sawArc2.rotation.y = Math.PI; sawArc2.rotation.z = -0.12;
@@ -2255,8 +2407,11 @@ export function createArenaStage(view) {
     for (let i = 0; i < jumpPadMeshes.length; i++) {
       const jp = jumpPadMeshes[i];
       if (jp.ready) {
-        jp.ring.rotation.y = t * 2.4 + i;
-        jp.ring.scale.setScalar(1.38 + Math.sin(t * 5.5 + i) * 0.16);
+        jp.ring.rotation.y = t * 2.2 + i;
+        jp.ring.scale.setScalar(1.06 + Math.sin(t * 5.0 + i) * 0.10);
+        jp.ring2.rotation.y = -t * 3.1 + i * 0.7;
+        jp.arrow.position.y = 0.80 + Math.sin(t * 5.2 + i) * 0.16;
+        jp.arrow.rotation.y = t * 2.4 + i;
       }
     }
     if (shrineGroup.visible) {
@@ -2979,14 +3134,16 @@ export function createArenaStage(view) {
     geoFlameCone.dispose(); geoCrossV.dispose(); geoCrossH.dispose(); geoLane.dispose();
     geoHemiDome.dispose(); geoTorusRing.dispose(); geoAccretionRing.dispose(); geoRockChunk.dispose(); geoMagmaCol.dispose(); geoTrailCone.dispose(); geoComicPuff.dispose(); geoSparkShard.dispose(); geoSlashArc3D.dispose(); contactShadowMat.dispose(); spokeGeo.dispose(); daisOuterGeo.dispose(); daisInnerGeo.dispose();
     bannerGeo.dispose(); waterfallGeo.dispose(); rayGeo.dispose(); thrusterGeo.dispose();
-    padGeoBase.dispose(); padGeoCore.dispose(); padBaseMat.dispose();
-    for (const jp of jumpPadMeshes) { jp.coreMat.dispose(); jp.ringMat.dispose(); jp.glowMat.dispose(); }
+    geoFacetLeaf.dispose(); geoBud.dispose(); geoHeroArc.dispose(); geoHeroTick.dispose();
+    padGeoBase.dispose(); padGeoBevel.dispose(); padGeoCore.dispose(); padGeoClamp.dispose(); padGeoArrow.dispose(); padBaseMat.dispose(); padClampMat.dispose();
+    for (const jp of jumpPadMeshes) { jp.coreMat.dispose(); jp.ringMat.dispose(); jp.ring2Mat.dispose(); jp.arrowMat.dispose(); jp.glowMat.dispose(); }
     jumpTargetOuterMat.dispose(); jumpTargetInnerMat.dispose();
     bossBeamOuterMat.dispose(); bossBeamCoreMat.dispose(); bossBeamGlowMat.dispose();
     shrineOuterMat.dispose(); shrineFillMat.dispose(); shrineBeamMat.dispose(); shrineGemMat.dispose(); cloneRingMat.dispose();
     pGeo.dispose(); pMat.dispose(); floorMat.dispose(); daisOuterMat.dispose(); daisInnerMat.dispose(); rimMat.dispose(); rimTrimMat.dispose(); cliffMat.dispose();
     medallionMat.dispose(); centerGlowMat.dispose(); seaMat.dispose(); foamRingMat.dispose();
-    cloudSpriteMat.dispose(); shrubMat.dispose(); shrubHiMat.dispose();
+    cloudSpriteMat.dispose(); shrubMat.dispose(); shrubHiMat.dispose(); shrubBudMat.dispose();
+    microRubbleMat.dispose(); microMossMat.dispose(); microCrackMat.dispose(); sunPatchMat.dispose();
     brazierOuterMat.dispose(); brazierInnerMat.dispose(); brazierGlowMat.dispose();
     bannerMat.dispose(); waterfallMat.dispose(); mistMat.dispose(); skyHaloMat.dispose();
     rayMat.dispose(); lockMat.dispose(); heroRingMat.dispose(); heroSoftGlowMat.dispose(); heroDomeMat.dispose();

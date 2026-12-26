@@ -253,8 +253,22 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
   function addPopup(wx, wy, wz, text, color = '#ffffff', crit = false, big = false) {
     stage.projectToScreen(_tmpV.set(wx, wy, wz), _proj);
     if (!_proj.visible) return;
-    popups.push({ x: _proj.x, y: _proj.y, vy: -0.095, text, color, crit, big, scale: crit || big ? 1.42 : 1.12, life: 0.65, maxLife: 0.65, alpha: 1 });
-    if (popups.length > 10) popups.shift();
+    // v13 anti-overlap scatter & horizontal arc velocity so multi-hits never stack into "222222"!
+    let sx = _proj.x + (Math.random() - 0.5) * (big ? 0.036 : 0.056);
+    let sy = _proj.y + (Math.random() - 0.5) * 0.026;
+    for (let i = Math.max(0, popups.length - 5); i < popups.length; i++) {
+      const prev = popups[i];
+      if (Math.abs(prev.x - sx) < 0.055 && Math.abs(prev.y - sy) < 0.032) {
+        sx += (sx >= prev.x ? 1 : -1) * 0.044;
+        sy -= 0.024;
+      }
+    }
+    const vx = (Math.random() - 0.5) * 0.055;
+    popups.push({
+      x: sx, y: sy, vx, vy: crit || big ? -0.145 : -0.118,
+      text, color, crit, big, scale: crit || big ? 1.50 : 1.18, life: 0.68, maxLife: 0.68, alpha: 1,
+    });
+    if (popups.length > 12) popups.shift();
   }
 
   function sync3DOrbitWeapons() {
@@ -2049,9 +2063,11 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     for (let i = popups.length - 1; i >= 0; i--) {
       const p = popups[i];
       p.life -= rawDt;
+      p.x += (p.vx || 0) * rawDt;
       p.y += p.vy * rawDt;
-      p.scale = Math.max(1.0, (p.scale || 1.0) - rawDt * 1.45);
-      p.alpha = Math.max(0, p.life / p.maxLife);
+      p.vy += 0.14 * rawDt; // gentle arcade bounce deceleration
+      p.scale = Math.max(0.96, (p.scale || 1.0) - rawDt * 1.45);
+      p.alpha = Math.max(0, Math.min(1, (p.life / p.maxLife) * 1.35));
       if (p.life <= 0) popups.splice(i, 1);
     }
   }
