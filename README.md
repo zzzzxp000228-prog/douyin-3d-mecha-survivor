@@ -1,10 +1,24 @@
 # 《3D星穹机甲：元素割草》
 
-面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **1.48 MB**（远低于 4 MB 限额）。
+面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **1.18 MB**（远低于 4 MB 限额）。
 
-## 当前版本（v10）已实装核心特性
+## 当前版本（v11）已实装核心特性
 
-- **v10 新增五大核心爽感与耐玩度升级**：
+- **v11 真 3D 立体与雕塑级美术重构（保留 v10.1 全部玩法逻辑）**：
+  1. **打破平板地板，建真实 3D 立体场景纵深**（`arena-stage.js` + Blender 4.2 `assets/models/env_props.gltf` + PBR 贴图）：
+     - 竞技场中央升级为 **真实 3D 八角浅浮雕祭台**（多层倒角阶梯 + 实体镶边 + 悬浮能量环），彻底取代平面地面 PNG 法阵；
+     - 场周新增 **带厚度与倒角的 3D 实体石框镶边、四角棱堡、断拱门（`Prop_Arch`）、残垣石阶（`Prop_Steps`）、多层次悬崖岩石底座（`Prop_CliffRock`）与 3D 实体晶簇**，相机移动时具备清晰的前后景 3D 视差；
+     - 地砖重制为低饱和、高质感切石 PBR 贴图套件（`tex_stone_floor.jpg` + `tex_stone_normal.jpg` + `tex_stone_roughness.jpg` + `tex_temple_stone.jpg`），消除高饱和平铺壁纸感，突出主角、怪潮与技能焦点。
+  2. **真 3D 体积特效替代 2D 平面贴纸**（`arena-stage.js`）：
+     - 瀑布升级为 **3D 弧形曲面水体 + 立体水雾**，跳板升级为 **3D 多层悬浮能量环**；
+     - 技能与护盾全面 3D 体积化：**3D 半球能量护盾穹顶**、**黑洞 3D 双倾斜吸积扭曲环 + 8 颗轨道旋转 3D 碎石**、**Boss 3D 实体立柱岩浆喷发**、**3D 实体陨石块 + 等离子光柱**、以及 **带实体发光核心与锥形 3D 拖尾的导弹/弹道**。
+  3. **雕塑级硬表面 3D 模型 + 烘焙 AO + Fresnel 边缘轮廓光**（`assets/models/*.gltf` + `arena-stage.js`）：
+     - 使用 Blender 4.2 将主角机甲、4 类怪（滚轮晶虫 / 刃蜂 / 重盾晶卫 / 炮蛛）与巨角泰坦 Boss 全面重构为 **多层硬表面分件装甲**（倒角胸甲、肩甲、凹陷发光面罩/反应堆、厚重炮管、实体关节），并烘焙 **真实射线追踪顶点 AO（`COLOR_0`）**；
+     - 在 Three.js `r160` 侧通过轻量 `onBeforeCompile`（`v11-fresnel-rim`）为角色与怪物注入柔和 **Fresnel 边缘轮廓光（Rim Light）**，彻底消除塑料感并从场景中立体跳脱。
+  4. **电影感明暗光影与更立体的 3/4 机位**（`view.js` + `game-data.js` + `arena-stage.js`）：
+     - 压低半球环境光至 `0.58`，抬高暖阳主光至 `2.75` 并压低至斜射角 `(16, 14.5, 11.5)`，搭配冷蓝暗部补光与 `1.45` 背光，拉出清晰修长的 3D 实时投影与冷暖层次；
+     - 微调详情页相机至更立体的 3/4 俯角（`camGoalY: 10.2` / `camGoalZ: heroZ + 13.4`），同时保持四角贴墙全量锁定在屏内不丢人。
+- **v10 五大核心爽感与耐玩度升级（已完整保留）**：
   1. **三选一羁绊高亮提示 + 武器满级超武进化**（`scenes/detail.js` + `view.js`）：升级三选一卡片直接高亮「可激活羁绊」与「搭档武器配方」；当任意武器升至 `LV.5` 且对应羁绊已激活时，自动进化为超武形态（如散射 7 连 3 穿透、链雷 10 跳必爆电环、导弹 7 连扩爆、冰霜 9.5m 爆雷等）。
   2. **4 套机甲涂装专属被动天赋**（`game-data.js` + `scenes/detail.js` + `view.js`）：
      - `星穹游侠`：全元素伤害 +10%，必杀充能 +15%；
@@ -79,9 +93,9 @@ $zip = "$proj\.douyin-interact-bridge-cli\douyin-interact-content.zip"
 & $cli preview $zip --scene feed --no-open
 ```
 
-4. **当前已验证基线（v10）**：
-   - `check` 与 `pack`：`ok: true`、`errors: []`、`container.status: "passed"`、包体 `1,547,301` 字节（约 1.48 MB，63 个文件，含 899 字形字体子集 `still_missing=0`）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
-   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 双场景）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`。
+4. **当前已验证基线（v11）**：
+   - `check` 与 `pack`：`ok: true`、`errors: []`、`container.status: "passed"`、`leaked_blob_files: 0`、`canvas_churn.detail.created: 0`；包体 `1,239,785` 字节（约 **1.18 MB**，64 个文件，零 `.webp`，含 899 字形字体子集 `still_missing=0`）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
+   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 独立冷启动）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`（Feed DPR2 `non_black_ratio: 0.996` / `luma_mean: 131.3` / `luma_std: 60.8`；Detail DPR2 `non_black_ratio: 0.996` / `center_non_black_ratio: 0.999` / `luma_mean: 117.2` / `luma_std: 50.2`）。
    - **尚未执行**：抖音 APP 真机扫码/调试验收、平台 `upload` 与 `publish`（目标账号「啤酒肚老头」，待玩法打磨满意后再由用户确认上传发布）。
 
 ## 下一步可继续扩展的方向（供接力 AI 参考）

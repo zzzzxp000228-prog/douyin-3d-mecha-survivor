@@ -209,7 +209,7 @@ export function createView(canvas) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
   renderer.autoClear = false;
   renderer.toneMapping = ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.06;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
@@ -217,7 +217,7 @@ export function createView(canvas) {
   const scene = new Scene();
   scene.background = new Color(WORLDS[0].skyMid);
   const camera = new PerspectiveCamera(46, 9 / 16, 0.2, 180);
-  camera.position.set(0, 10.6, 15.6);
+  camera.position.set(0, 10.2, 14.8);
 
   // RoomEnvironment IBL baked once & PMREMGenerator disposed cleanly
   const pmrem = new PMREMGenerator(renderer);
@@ -225,22 +225,22 @@ export function createView(canvas) {
   scene.environment = envTex;
   pmrem.dispose();
 
-  // Sunlit Stylized Lighting Rig + Crisp 1024x1024 PCFShadowMap (balanced contrast so shadows & glowing VFX pop!)
-  const hemi = new HemisphereLight(WORLDS[0].hemiSky, WORLDS[0].hemiGnd, 1.08);
-  const sunLight = new DirectionalLight(WORLDS[0].sunCol, 2.38);
-  sunLight.position.set(12, 21, 10);
+  // Cinematic 3-Point Stylized Lighting Rig + Crisp Oblique 1024x1024 PCFShadowMap (warm key vs. cool blue shadow + sharp rim!)
+  const hemi = new HemisphereLight(WORLDS[0].hemiSky, WORLDS[0].hemiGnd, 0.58);
+  const sunLight = new DirectionalLight(WORLDS[0].sunCol, 2.75);
+  sunLight.position.set(16, 14.5, 11.5);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
   sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 48;
-  sunLight.shadow.camera.left = -16.5;
-  sunLight.shadow.camera.right = 16.5;
-  sunLight.shadow.camera.top = 16.5;
-  sunLight.shadow.camera.bottom = -16.5;
-  sunLight.shadow.normalBias = 0.035;
-  sunLight.shadow.bias = -0.0004;
-  const rimLight = new DirectionalLight(WORLDS[0].rimCol, 1.12);
-  rimLight.position.set(-11, 10, -13);
+  sunLight.shadow.camera.far = 52;
+  sunLight.shadow.camera.left = -17.5;
+  sunLight.shadow.camera.right = 17.5;
+  sunLight.shadow.camera.top = 17.5;
+  sunLight.shadow.camera.bottom = -17.5;
+  sunLight.shadow.normalBias = 0.030;
+  sunLight.shadow.bias = -0.0003;
+  const rimLight = new DirectionalLight(WORLDS[0].rimCol, 1.45);
+  rimLight.position.set(-14, 9, -15);
   scene.add(hemi, sunLight, sunLight.target, rimLight);
 
   // Persistent Hand-Painted Sunlit Sky Dome (single reusable 256x256 canvas with sun glow & layered clouds, repainted ONLY on world switch!)
@@ -261,7 +261,7 @@ export function createView(canvas) {
   function setWorldTheme(world) {
     if (!world) return;
     sunLight.color.setHex(world.sunCol);
-    sunLight.intensity = world.sunInt * 0.94;
+    sunLight.intensity = world.sunInt;
     hemi.color.setHex(world.hemiSky);
     hemi.groundColor.setHex(world.hemiGnd);
     rimLight.color.setHex(world.rimCol);
@@ -318,7 +318,7 @@ export function createView(canvas) {
 
   function updateShadowTarget(tx, tz) {
     sunLight.target.position.set(tx, 0, tz);
-    sunLight.position.set(tx + 12, 21, tz + 10);
+    sunLight.position.set(tx + 16, 14.5, tz + 11.5);
     sunLight.target.updateMatrixWorld();
   }
 

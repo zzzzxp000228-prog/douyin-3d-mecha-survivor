@@ -32,17 +32,51 @@ function lerpAngle(a, b, t) {
   return a + diff * t;
 }
 
-function cloneWithUniqueMaterials(source, castShadow = true, receiveShadow = false) {
+function applyFresnelRim(mat, rimHex = 0x5ce8ff, power = 2.6, strength = 0.58) {
+  if (!mat || !mat.isMeshStandardMaterial) return;
+  const uRimCol = { value: new Color(rimHex) };
+  const uRimPow = { value: power };
+  const uRimStr = { value: strength };
+  mat.userData.rimUniforms = { uRimCol, uRimPow, uRimStr };
+  mat.customProgramCacheKey = () => 'v11-fresnel-rim';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uRimCol = uRimCol;
+    shader.uniforms.uRimPow = uRimPow;
+    shader.uniforms.uRimStr = uRimStr;
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        '#include <common>\nuniform vec3 uRimCol;\nuniform float uRimPow;\nuniform float uRimStr;',
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        'float vRimDot = 1.0 - clamp(abs(dot(normalize(vNormal), normalize(vViewPosition))), 0.0, 1.0);\n'
+        + 'gl_FragColor.rgb += uRimCol * pow(vRimDot, uRimPow) * uRimStr;\n'
+        + '#include <dithering_fragment>',
+      );
+  };
+  mat.needsUpdate = true;
+}
+
+function cloneWithUniqueMaterials(source, castShadow = true, receiveShadow = false, rimOpts = null) {
   const root = source.clone(true);
   root.traverse((obj) => {
     if (!obj.isMesh) return;
     obj.castShadow = castShadow;
     obj.receiveShadow = receiveShadow;
+    const hasVCol = !!obj.geometry?.attributes?.color;
     if (obj.material) {
       obj.material = Array.isArray(obj.material)
         ? obj.material.map((m) => m.clone())
         : obj.material.clone();
-      if (obj.material.envMapIntensity !== undefined) obj.material.envMapIntensity = 0.50;
+      const matList = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of matList) {
+        if (m.envMapIntensity !== undefined) m.envMapIntensity = 0.58;
+        if (hasVCol && m.vertexColors !== undefined) m.vertexColors = true;
+        if (rimOpts && m.isMeshStandardMaterial && !(m.emissiveIntensity > 1.2)) {
+          applyFresnelRim(m, rimOpts.color, rimOpts.power ?? 2.6, rimOpts.strength ?? 0.58);
+        }
+      }
       obj.userData.baseEmissive = obj.material.emissive ? obj.material.emissive.clone() : null;
       obj.userData.baseEmissiveInt = obj.material.emissiveIntensity ?? 0;
       obj.userData.baseColor = obj.material.color ? obj.material.color.clone() : null;
@@ -139,6 +173,16 @@ export function createArenaStage(view) {
   const geoCrossV = new BoxGeometry(0.18, 0.56, 0.18);
   const geoCrossH = new BoxGeometry(0.56, 0.18, 0.18);
   const geoLane = new PlaneGeometry(1.0, 1.0);
+  // True 3D Volumetric VFX Geometries (replace flat 2D stickers!)
+  const geoHemiDome = new SphereGeometry(1, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.54);
+  const geoTorusRing = new TorusGeometry(1, 0.062, 8, 28);
+  geoTorusRing.rotateX(Math.PI / 2);
+  const geoAccretionRing = new TorusGeometry(1, 0.14, 10, 32);
+  geoAccretionRing.rotateX(Math.PI / 2);
+  const geoRockChunk = new OctahedronGeometry(0.24, 0);
+  const geoMagmaCol = new CylinderGeometry(0.68, 1.08, 8.6, 8, 1, true);
+  const geoTrailCone = new ConeGeometry(0.12, 1.10, 6);
+  geoTrailCone.rotateX(Math.PI / 2);
 
   // Box-project UVs for procedural GLTF stone props & bind unified warm sandstone texture!
   function ensureBoxUV(geo, scale = 0.42) {
@@ -175,54 +219,89 @@ export function createArenaStage(view) {
   // -------------------- Sun-Drenched Floating Island Diorama --------------------
   let activeWorld = WORLDS[0];
 
-  // 1. Main Courtyard Sandstone Floor (37.6m x 37.6m spacious arena, receives crisp PCFShadowMap shadows!)
+  // 1. Main Courtyard Sandstone Floor (low-saturation tactile PBR ashlar stone + normal + roughness!)
   const floorMat = new MeshStandardMaterial({
-    color: 0xfff6e8,
-    metalness: 0.04,
-    roughness: 0.78,
-    envMapIntensity: 0.38,
+    color: 0xe6ddd0,
+    metalness: 0.05,
+    roughness: 0.88,
+    envMapIntensity: 0.34,
   });
   const floorMesh = new Mesh(new BoxGeometry(37.6, 0.9, 37.6), floorMat);
   floorMesh.position.set(0, -0.45, 0);
   floorMesh.receiveShadow = true;
   islandGroup.add(floorMesh);
 
-  const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 8, 8);
+  const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 7, 7);
   floorMat.map = floorTex;
   const floorNorm = texLoader.load('assets/models/tex_stone_normal.jpg', (ntex) => {
     ntex.wrapS = RepeatWrapping;
     ntex.wrapT = RepeatWrapping;
-    ntex.repeat.set(8, 8);
+    ntex.repeat.set(7, 7);
     floorMat.normalMap = ntex;
-    floorMat.normalScale.set(0.65, 0.65);
+    floorMat.normalScale.set(1.18, 1.18);
+    floorMat.needsUpdate = true;
+  }, undefined, () => {});
+  const floorRough = texLoader.load('assets/models/tex_stone_roughness.jpg', (rtex) => {
+    rtex.wrapS = RepeatWrapping;
+    rtex.wrapT = RepeatWrapping;
+    rtex.repeat.set(7, 7);
+    floorMat.roughnessMap = rtex;
     floorMat.needsUpdate = true;
   }, undefined, () => {});
 
-  // 2. Sculpted Floating Island Rim Curb (mapped with unified temple stone!) + Tapered Cliff Underbelly
-  const rimMat = new MeshStandardMaterial({ map: curbStoneTex, color: 0xe8d0ae, metalness: 0.05, roughness: 0.78, envMapIntensity: 0.32 });
-  const cliffMat = new MeshStandardMaterial({ color: 0x7a5c42, metalness: 0.04, roughness: 0.88, envMapIntensity: 0.24 });
+  // 2. Sculpted Floating Island Rim Curb (multi-tier 3D stone border!) + Multi-Tier Rocky Cliff Underbelly
+  const rimMat = new MeshStandardMaterial({ map: curbStoneTex, color: 0xcab8a0, metalness: 0.06, roughness: 0.80, envMapIntensity: 0.30 });
+  const rimTrimMat = new MeshStandardMaterial({ color: 0xb89448, metalness: 0.72, roughness: 0.32, envMapIntensity: 0.55 });
+  const cliffMat = new MeshStandardMaterial({ color: 0x6b533e, metalness: 0.04, roughness: 0.90, envMapIntensity: 0.22 });
 
-  // Ornate Painted Sun-Temple Rune Medallion inlaid on courtyard floor (ZERO raw RingGeometry!)
-  const medallionMat = new MeshBasicMaterial({
-    map: vfxTex.medallion, transparent: true, opacity: 0.84, depthWrite: false,
+  // TRUE 3D Central Octagonal Bas-Relief Temple Dais (replaces flat 2D medallion PNG sticker! <=0.08m height so zero collision block)
+  const daisGroup = new Group();
+  const daisOuterStone = new Mesh(new CylinderGeometry(5.15, 5.45, 0.07, 8), rimMat);
+  daisOuterStone.position.y = 0.035;
+  daisOuterStone.receiveShadow = true;
+  daisOuterStone.castShadow = true;
+  const daisInnerStone = new Mesh(new CylinderGeometry(3.45, 3.68, 0.09, 8), floorMat);
+  daisInnerStone.position.y = 0.045;
+  daisInnerStone.receiveShadow = true;
+  const daisRimRing = new Mesh(new TorusGeometry(4.35, 0.09, 6, 8), rimTrimMat);
+  daisRimRing.rotation.x = Math.PI / 2;
+  daisRimRing.rotation.z = Math.PI / 8;
+  daisRimRing.position.y = 0.075;
+  daisRimRing.castShadow = true;
+  daisRimRing.receiveShadow = true;
+  daisGroup.add(daisOuterStone, daisInnerStone, daisRimRing);
+  // 8 Solid 3D Carved Bronze Compass Spokes inlaid into the octagonal dais
+  const spokeGeo = new BoxGeometry(0.22, 0.055, 2.2);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const spk = new Mesh(spokeGeo, rimTrimMat);
+    spk.position.set(Math.sin(a) * 3.15, 0.068, Math.cos(a) * 3.15);
+    spk.rotation.y = a;
+    spk.receiveShadow = true;
+    daisGroup.add(spk);
+  }
+  // 3D Recessed Glowing Rune Energy Torus (rotating gently inside dais!)
+  const medallionMat = new MeshStandardMaterial({
+    color: activeWorld.accentHex, emissive: activeWorld.accentHex, emissiveIntensity: 1.35, roughness: 0.2, metalness: 0.4,
   });
-  const medallionMesh = new Mesh(geoQuadFlat, medallionMat);
-  medallionMesh.position.y = 0.024;
-  medallionMesh.scale.setScalar(4.8);
+  const medallionMesh = new Mesh(new TorusGeometry(2.38, 0.055, 8, 24), medallionMat);
+  medallionMesh.rotation.x = Math.PI / 2;
+  medallionMesh.position.y = 0.088;
   const centerGlowMat = new MeshBasicMaterial({
-    map: vfxTex.glow, color: activeWorld.accentHex, transparent: true, opacity: 0.28, blending: AdditiveBlending, depthWrite: false,
+    map: vfxTex.glow, color: activeWorld.accentHex, transparent: true, opacity: 0.22, blending: AdditiveBlending, depthWrite: false,
   });
   const centerGlowMesh = new Mesh(geoQuadFlat, centerGlowMat);
-  centerGlowMesh.position.y = 0.022;
-  centerGlowMesh.scale.setScalar(4.2);
-  islandGroup.add(medallionMesh, centerGlowMesh);
+  centerGlowMesh.position.y = 0.095;
+  centerGlowMesh.scale.setScalar(2.8);
+  daisGroup.add(medallionMesh, centerGlowMesh);
+  islandGroup.add(daisGroup);
 
-  // Raised carved stone courtyard curb framing all 4 sides
+  // Raised multi-tier carved stone courtyard curb + beveled stone cornice framing all 4 sides
   const curbSpecs = [
-    { x: 0, z: -18.9, w: 38.6, d: 0.95, h: 0.72 },
-    { x: 0, z:  18.9, w: 38.6, d: 0.95, h: 0.48 },
-    { x: -18.9, z: 0, w: 0.95, d: 37.6, h: 0.72 },
-    { x:  18.9, z: 0, w: 0.95, d: 37.6, h: 0.72 },
+    { x: 0, z: -18.9, w: 38.8, d: 1.10, h: 0.78 },
+    { x: 0, z:  18.9, w: 38.8, d: 1.10, h: 0.50 },
+    { x: -18.9, z: 0, w: 1.10, d: 37.8, h: 0.78 },
+    { x:  18.9, z: 0, w: 1.10, d: 37.8, h: 0.78 },
   ];
   for (const cs of curbSpecs) {
     const cm = new Mesh(new BoxGeometry(cs.w, cs.h, cs.d), rimMat);
@@ -230,12 +309,30 @@ export function createArenaStage(view) {
     cm.castShadow = true;
     cm.receiveShadow = true;
     islandGroup.add(cm);
+    // Top beveled stone coping cap overhang for clear 3D shadow lip
+    const cap = new Mesh(new BoxGeometry(cs.w + 0.18, 0.14, cs.d + 0.18), rimMat);
+    cap.position.set(cs.x, cs.h - 0.06, cs.z);
+    cap.castShadow = true;
+    cap.receiveShadow = true;
+    islandGroup.add(cap);
   }
-  const underRock = new Mesh(new ConeGeometry(26.2, 10.5, 8), cliffMat);
+  // 4 Stepped 3D Stone Corner Bastions + Inner Courtyard Paving Frame Strips (zero collision block!)
+  for (const [bx, bz] of [[-18.6, -18.6], [18.6, -18.6], [-18.6, 18.6], [18.6, 18.6]]) {
+    const bastion = new Mesh(new BoxGeometry(3.0, 0.96, 3.0), rimMat);
+    bastion.position.set(bx, 0.36, bz);
+    bastion.castShadow = true;
+    bastion.receiveShadow = true;
+    islandGroup.add(bastion);
+  }
+  // Multi-Tier Tapered Cliff Underbelly (2 stacked octagonal stone strata instead of single cone)
+  const underMid = new Mesh(new CylinderGeometry(21.4, 18.6, 2.2, 8), rimMat);
+  underMid.rotation.y = Math.PI / 8;
+  underMid.position.set(0, -1.9, 0);
+  const underRock = new Mesh(new ConeGeometry(23.8, 10.2, 8), cliffMat);
   underRock.rotation.x = Math.PI;
   underRock.rotation.y = Math.PI / 8;
-  underRock.position.set(0, -6.0, 0);
-  islandGroup.add(underRock);
+  underRock.position.set(0, -7.2, 0);
+  islandGroup.add(underMid, underRock);
 
   // Shimmering Stylized Animated Ocean / Lava Plane far below floating islands
   const seaTex = loadTex('assets/models/tex_water_stylized.jpg', true, 18, 18);
@@ -330,21 +427,33 @@ export function createArenaStage(view) {
     banners.push({ mesh: bm, seed: side * 1.4 });
   }
 
-  // Silky Side-Feathered Animated Waterfalls + Billowing Mist Puffs at Base!
+  // True 3D Curved Cascading Waterfalls + Volumetric Foam Core + Mist Puffs (replaces flat 2D waterfall plane!)
   const waterfallMat = new MeshBasicMaterial({
-    map: vfxTex.waterfall, color: 0xffffff, transparent: true, opacity: 0.85, side: DoubleSide, depthWrite: false,
+    map: vfxTex.waterfall, color: 0xffffff, transparent: true, opacity: 0.86, side: DoubleSide, depthWrite: false,
   });
-  const waterfallGeo = new PlaneGeometry(2.8, 5.0);
-  const mistMat = new SpriteMaterial({ map: vfxTex.smoke, color: 0xe8fbff, transparent: true, opacity: 0.52, depthWrite: false });
+  const waterfallGeo = new PlaneGeometry(3.0, 5.4, 4, 8);
+  {
+    const wp = waterfallGeo.attributes.position;
+    for (let i = 0; i < wp.count; i++) {
+      const x = wp.getX(i);
+      const y = wp.getY(i); // +2.7 top to -2.7 bottom
+      const topRatio = Math.max(0, (y + 2.7) / 5.4);
+      // Curve lip forward at top and bulge smoothly outward across width for real 3D curtain volume
+      const curveZ = Math.cos((x / 1.5) * 1.1) * 0.42 - Math.pow(topRatio, 3.0) * 0.95;
+      wp.setZ(i, curveZ);
+    }
+    waterfallGeo.computeVertexNormals();
+  }
+  const mistMat = new SpriteMaterial({ map: vfxTex.smoke, color: 0xe8fbff, transparent: true, opacity: 0.56, depthWrite: false });
   const waterfallMists = [];
-  for (const wf of [{ x: -19.35, z: -5.2, ry: -Math.PI / 2 }, { x: 19.35, z: -5.2, ry: Math.PI / 2 }, { x: 0.0, z: -29.2, ry: 0 }]) {
+  for (const wf of [{ x: -19.55, z: -5.2, ry: -Math.PI / 2 }, { x: 19.55, z: -5.2, ry: Math.PI / 2 }, { x: 0.0, z: -29.2, ry: 0 }]) {
     const m = new Mesh(waterfallGeo, waterfallMat);
     m.position.set(wf.x, -2.35, wf.z);
     m.rotation.y = wf.ry;
     islandGroup.add(m);
     const mist = new Sprite(mistMat);
-    mist.position.set(wf.x, -4.0, wf.z + (wf.ry === 0 ? 0.4 : 0));
-    mist.scale.set(3.4, 2.1, 1);
+    mist.position.set(wf.x, -4.0, wf.z + (wf.ry === 0 ? 0.5 : 0));
+    mist.scale.set(3.6, 2.2, 1);
     islandGroup.add(mist);
     waterfallMists.push({ sp: mist, seed: wf.x + wf.z });
   }
@@ -414,27 +523,28 @@ export function createArenaStage(view) {
   const dustMotes = new Points(pGeo, pMat);
   islandGroup.add(dustMotes);
 
-  // -------------------- 4 Kinetic Arena Jump Pads (Launch Hero into Aerial Slam!) --------------------
-  const padGeoBase = new CylinderGeometry(1.18, 1.32, 0.14, 8);
-  const padGeoCore = new CylinderGeometry(0.84, 0.84, 0.16, 8);
-  const padBaseMat = new MeshStandardMaterial({ color: 0x2a3b58, metalness: 0.55, roughness: 0.32 });
+  // -------------------- 4 Kinetic Arena Jump Pads (True 3D Beveled Turbine Pad + Rotating 3D Energy Ring!) --------------------
+  const padGeoBase = new CylinderGeometry(1.18, 1.38, 0.18, 8);
+  const padGeoCore = new CylinderGeometry(0.84, 0.84, 0.22, 8);
+  const padBaseMat = new MeshStandardMaterial({ color: 0x2a3b58, metalness: 0.62, roughness: 0.30 });
   const jumpPadMeshes = JUMP_PADS.map((jp) => {
     const g = new Group();
-    g.position.set(jp.x, 0.04, jp.z);
+    g.position.set(jp.x, 0.06, jp.z);
     const base = new Mesh(padGeoBase, padBaseMat);
-    const coreMat = new MeshBasicMaterial({ color: 0x22f0ff });
+    base.castShadow = true; base.receiveShadow = true;
+    const coreMat = new MeshStandardMaterial({ color: 0x22f0ff, emissive: 0x18d8ff, emissiveIntensity: 1.25, roughness: 0.18, metalness: 0.35 });
     const core = new Mesh(padGeoCore, coreMat);
     core.position.y = 0.02;
     const ringMat = new MeshBasicMaterial({
-      map: vfxTex.shock, color: 0x38f6ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false,
+      color: 0x38f6ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false,
     });
-    const ring = new Mesh(geoQuadFlat, ringMat);
-    ring.position.y = 0.12; ring.scale.setScalar(1.45);
+    const ring = new Mesh(geoTorusRing, ringMat);
+    ring.position.y = 0.26; ring.scale.setScalar(1.08);
     const glowMat = new SpriteMaterial({
-      map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false,
+      map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.48, blending: AdditiveBlending, depthWrite: false,
     });
     const glow = new Sprite(glowMat);
-    glow.position.y = 0.55; glow.scale.setScalar(2.4);
+    glow.position.y = 0.55; glow.scale.setScalar(2.1);
     g.add(base, core, ring, glow);
     islandGroup.add(g);
     return { g, coreMat, ring, ringMat, glow, glowMat, x: jp.x, z: jp.z, ready: true };
@@ -523,19 +633,24 @@ export function createArenaStage(view) {
     bossBeamMuzzle.scale.setScalar(telegraph ? 1.6 : 3.2);
   }
 
+  // True 3D Solid Erupting Magma Column + Swirling 3D Plasma Torus Rings (replaces crossed 2D planes!)
   function spawnMagmaPillar(x, z, colorHex = 0xff5a18) {
     const g = new Group();
     g.position.set(x, 0, z);
-    const pMat = new MeshBasicMaterial({
-      map: vfxTex.beam, color: colorHex, transparent: true, opacity: 0.94, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    const pMat = new MeshStandardMaterial({
+      color: colorHex, emissive: colorHex, emissiveIntensity: 1.55, transparent: true, opacity: 0.88, side: DoubleSide, roughness: 0.25, depthWrite: false,
     });
     const cMat = new MeshBasicMaterial({
-      color: 0xffe888, transparent: true, opacity: 0.92, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+      color: 0xffe888, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false,
     });
-    const p1 = new Mesh(geoUnitPlane, pMat); p1.position.y = 4.2; p1.scale.set(2.4, 8.8, 1);
-    const p2 = new Mesh(geoUnitPlane, pMat); p2.position.y = 4.2; p2.rotation.y = Math.PI / 2; p2.scale.set(2.4, 8.8, 1);
-    const pc = new Mesh(geoUnitPlane, cMat); pc.position.y = 4.2; pc.scale.set(0.85, 8.8, 1);
-    g.add(p1, p2, pc);
+    const outerCol = new Mesh(geoMagmaCol, pMat);
+    outerCol.position.y = 4.2;
+    const innerCol = new Mesh(geoMagmaCol, cMat);
+    innerCol.position.y = 4.2;
+    innerCol.scale.set(0.42, 1.0, 0.42);
+    const r1 = new Mesh(geoTorusRing, cMat); r1.position.y = 1.6; r1.scale.setScalar(1.35);
+    const r2 = new Mesh(geoTorusRing, pMat); r2.position.y = 4.2; r2.scale.setScalar(1.15);
+    g.add(outerCol, innerCol, r1, r2);
     vfxGroup.add(g);
     fxList.push({ type: 'pillar', mesh: g, mat: pMat, fillMat: cMat, life: 0.62, maxLife: 0.62 });
     const scMat = new MeshBasicMaterial({ map: vfxTex.scorch, color: 0xff9838, transparent: true, opacity: 0.88, depthWrite: false });
@@ -555,30 +670,29 @@ export function createArenaStage(view) {
     addShake(0.12);
   }
 
-  // -------------------- Dynamic 3D Capture Shrine (Risk-Reward Wild Blessing Pylon!) --------------------
+  // -------------------- Dynamic 3D Capture Shrine (True 3D Hemisphere Energy Dome + Dual Rotating Torus Rings + Volumetric Pillar!) --------------------
   const shrineGroup = new Group();
   shrineGroup.visible = false;
-  const shrineOuterMat = new MeshBasicMaterial({
-    map: vfxTex.medallion, color: 0xffd138, transparent: true, opacity: 0.90, blending: AdditiveBlending, depthWrite: false,
+  const shrineOuterMat = new MeshStandardMaterial({
+    color: 0xffd138, emissive: 0xffa818, emissiveIntensity: 1.25, roughness: 0.22, metalness: 0.65,
   });
-  const shrineOuter = new Mesh(geoQuadFlat, shrineOuterMat);
-  shrineOuter.position.y = 0.045; shrineOuter.scale.setScalar(2.9);
+  const shrineOuter = new Mesh(geoTorusRing, shrineOuterMat);
+  shrineOuter.position.y = 0.22; shrineOuter.scale.setScalar(2.65);
   const shrineFillMat = new MeshBasicMaterial({
-    map: vfxTex.glow, color: 0x42f5ff, transparent: true, opacity: 0.58, blending: AdditiveBlending, depthWrite: false,
+    color: 0x42f5ff, transparent: true, opacity: 0.22, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
   });
-  const shrineFill = new Mesh(geoQuadFlat, shrineFillMat);
-  shrineFill.position.y = 0.052; shrineFill.scale.setScalar(0.15);
+  // True 3D Translucent Energy Hemisphere Dome expanding as player captures shrine!
+  const shrineFill = new Mesh(geoHemiDome, shrineFillMat);
+  shrineFill.position.y = 0.06; shrineFill.scale.setScalar(0.35);
   const shrineBeamMat = new MeshBasicMaterial({
-    map: vfxTex.beam, color: 0xffd138, transparent: true, opacity: 0.62, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    color: 0xffd138, transparent: true, opacity: 0.28, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
   });
-  const shrineBeam1 = new Mesh(geoUnitPlane, shrineBeamMat);
-  shrineBeam1.position.y = 6.5; shrineBeam1.scale.set(2.4, 13.5, 1);
-  const shrineBeam2 = new Mesh(geoUnitPlane, shrineBeamMat);
-  shrineBeam2.position.y = 6.5; shrineBeam2.rotation.y = Math.PI / 2; shrineBeam2.scale.set(2.4, 13.5, 1);
-  const shrineGemMat = new MeshStandardMaterial({ color: 0xffd138, emissive: 0xff9818, emissiveIntensity: 0.95, roughness: 0.12, metalness: 0.5 });
+  const shrineBeam1 = new Mesh(geoMagmaCol, shrineBeamMat);
+  shrineBeam1.position.y = 4.6; shrineBeam1.scale.set(0.55, 1.15, 0.55);
+  const shrineGemMat = new MeshStandardMaterial({ color: 0xffd138, emissive: 0xff9818, emissiveIntensity: 1.05, roughness: 0.14, metalness: 0.55 });
   const shrineGem = new Mesh(geoXpGem, shrineGemMat);
-  shrineGem.position.y = 1.65; shrineGem.scale.setScalar(2.1);
-  shrineGroup.add(shrineOuter, shrineFill, shrineBeam1, shrineBeam2, shrineGem);
+  shrineGem.position.y = 1.65; shrineGem.scale.setScalar(2.2);
+  shrineGroup.add(shrineOuter, shrineFill, shrineBeam1, shrineGem);
   worldRoot.add(shrineGroup);
 
   function setShrineState(shrine) {
@@ -601,7 +715,10 @@ export function createArenaStage(view) {
   // -------------------- Lazy GLTF Loader + Unified Stone Sculpted Props --------------------
   let propsPlaced = false;
   let barrelTemplate = null;
-  const PROP_NAMES = new Set(['Prop_Pillar', 'Prop_Wall', 'Prop_Barrel', 'Prop_Crystal', 'Prop_Tree']);
+  const PROP_NAMES = new Set([
+    'Prop_Pillar', 'Prop_Wall', 'Prop_Barrel', 'Prop_Crystal', 'Prop_Tree',
+    'Prop_Arch', 'Prop_Steps', 'Prop_CliffRock',
+  ]);
 
   function placeArenaProps(envScene) {
     if (propsPlaced) return;
@@ -645,6 +762,58 @@ export function createArenaStage(view) {
       }
     }
 
+    // Broken Temple Archways along North & Flank Perimeters (dramatic 3D vertical framing & parallax!)
+    if (byName.Prop_Arch) {
+      const archPlacements = [
+        { x: 0.0,   y: 0.0, z: -19.2, ry: 0, sc: 1.12 },
+        { x: -19.2, y: 0.0, z: -9.8,  ry: Math.PI / 2, sc: 0.92 },
+        { x:  19.2, y: 0.0, z: -9.8,  ry: -Math.PI / 2, sc: 0.92 },
+        { x: 0.0,   y: -1.1, z: -34.8, ry: 0, sc: 1.32 },
+      ];
+      for (const ap of archPlacements) {
+        const arch = cloneWithUniqueMaterials(byName.Prop_Arch, true, true);
+        tintTempleStone(arch);
+        arch.position.set(ap.x, ap.y, ap.z);
+        arch.rotation.y = ap.ry;
+        arch.scale.setScalar(ap.sc);
+        propsGroup.add(arch);
+      }
+    }
+
+    // Stepped Ruined Stone Stairways flanking perimeter edges (zero collision interference!)
+    if (byName.Prop_Steps) {
+      const stepPlacements = [
+        { x: 0.0,   y: -0.45, z: -20.5, ry: Math.PI, sc: 1.15 },
+        { x: -20.4, y: -0.45, z: 4.5,   ry: -Math.PI / 2, sc: 0.95 },
+        { x:  20.4, y: -0.45, z: 4.5,   ry: Math.PI / 2, sc: 0.95 },
+      ];
+      for (const sp of stepPlacements) {
+        const st = cloneWithUniqueMaterials(byName.Prop_Steps, true, true);
+        tintTempleStone(st);
+        st.position.set(sp.x, sp.y, sp.z);
+        st.rotation.y = sp.ry;
+        st.scale.setScalar(sp.sc);
+        propsGroup.add(st);
+      }
+    }
+
+    // Angular Faceted Multi-Tier Cliff Rock Outcrops ringing the floating island rim
+    if (byName.Prop_CliffRock) {
+      const rockSpots = [
+        [-19.8, -1.8, -14.5, 0.4, 1.35], [19.8, -1.9, -14.5, 2.1, 1.40],
+        [-20.2, -2.1,  -2.2, 1.2, 1.25], [20.2, -2.0,  -2.2, 3.8, 1.28],
+        [-19.8, -1.9,  12.5, 2.8, 1.30], [19.8, -1.8,  12.5, 0.9, 1.32],
+        [-11.5, -2.2, -20.2, 1.7, 1.45], [11.5, -2.2, -20.2, 4.4, 1.45],
+      ];
+      for (const [rx, ry, rz, rotY, sc] of rockSpots) {
+        const rk = cloneWithUniqueMaterials(byName.Prop_CliffRock, false, true);
+        rk.position.set(rx, ry, rz);
+        rk.rotation.y = rotY;
+        rk.scale.setScalar(sc);
+        propsGroup.add(rk);
+      }
+    }
+
     if (byName.Prop_Wall) {
       for (const w of COVER_WALLS) {
         const wm = cloneWithUniqueMaterials(byName.Prop_Wall, true, true);
@@ -672,7 +841,7 @@ export function createArenaStage(view) {
     if (byName.Prop_Crystal) {
       for (const [cx, cz] of [[-18.6, -8.5], [18.6, -8.5], [-18.6, 8.5], [18.6, 8.5], [-9.2, -18.6], [9.2, -18.6]]) {
         const c = cloneWithUniqueMaterials(byName.Prop_Crystal, true, false);
-        c.position.set(cx, 0, cz); c.scale.setScalar(1.0);
+        c.position.set(cx, 0, cz); c.scale.setScalar(1.15);
         propsGroup.add(c);
       }
     }
@@ -706,6 +875,8 @@ export function createArenaStage(view) {
     floorMat.color.setHex(w.deckTint);
     seaMat.color.setHex(w.seaCol);
     seaMat.emissive.setHex(w.seaEmit);
+    medallionMat.color.setHex(w.accentHex);
+    medallionMat.emissive.setHex(w.accentHex);
     centerGlowMat.color.setHex(w.accentHex);
     isletTopMat.color.setHex(worldId === 1 ? 0x5c2c34 : (worldId === 2 ? 0x8be4ff : 0x5cc252));
     shrubMat.color.setHex(worldId === 1 ? 0x5c2b28 : (worldId === 2 ? 0x56c2e8 : 0x4db848));
@@ -871,20 +1042,27 @@ export function createArenaStage(view) {
   heroGroup.add(heroTiltPivot);
   worldRoot.add(heroGroup);
 
-  // Feathered Luminous Ground Aura + Soft Glow under Hero (ZERO raw RingGeometry!)
+  // True 3D Luminous Energy Torus + Translucent 3D Hemisphere Shield Dome under Hero (replaces flat ground sticker!)
   const heroRingMat = new MeshBasicMaterial({
-    map: vfxTex.shock, color: 0x22eeff, transparent: true, opacity: 0.68, blending: AdditiveBlending, depthWrite: false,
+    color: 0x22eeff, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false,
   });
-  const heroRing = new Mesh(geoQuadFlat, heroRingMat);
-  heroRing.position.y = 0.036;
-  heroRing.scale.setScalar(0.95);
+  const heroRing = new Mesh(geoTorusRing, heroRingMat);
+  heroRing.position.y = 0.09;
+  heroRing.scale.setScalar(0.86);
   const heroSoftGlowMat = new MeshBasicMaterial({
-    map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.26, blending: AdditiveBlending, depthWrite: false,
+    map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.24, blending: AdditiveBlending, depthWrite: false,
   });
   const heroSoftGlow = new Mesh(geoQuadFlat, heroSoftGlowMat);
-  heroSoftGlow.position.y = 0.030;
-  heroSoftGlow.scale.setScalar(1.35);
-  heroGroup.add(heroRing, heroSoftGlow);
+  heroSoftGlow.position.y = 0.04;
+  heroSoftGlow.scale.setScalar(1.25);
+  const heroDomeMat = new MeshBasicMaterial({
+    color: 0xffd138, transparent: true, opacity: 0.16, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+  });
+  const heroDome = new Mesh(geoHemiDome, heroDomeMat);
+  heroDome.position.y = 0.04;
+  heroDome.scale.setScalar(1.48);
+  heroDome.visible = false;
+  heroGroup.add(heroRing, heroSoftGlow, heroDome);
 
   // Twin Glowing Jetpack Thruster Exhaust Cones + Soft Additive Thruster Blooms
   const thrusterMat = new MeshBasicMaterial({ color: 0x22eeff, transparent: true, opacity: 0.88, blending: AdditiveBlending, depthWrite: false });
@@ -966,12 +1144,16 @@ export function createArenaStage(view) {
     if (!heroRoot) return;
     heroRoot.traverse((o) => {
       if (!o.isMesh || !o.material) return;
-      const mn = o.material.name || '';
-      if (mn.includes('Ceramic')) o.material.color.setHex(sk.primary);
-      else if (mn.includes('Cobalt')) o.material.color.setHex(sk.secondary);
-      else if (mn.includes('Cyan') || mn.includes('Flame')) {
-        o.material.color.setHex(sk.glow);
-        if (o.material.emissive) o.material.emissive.setHex(sk.glow);
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of mats) {
+        const mn = mat.name || '';
+        if (mn.includes('Ceramic')) mat.color.setHex(sk.primary);
+        else if (mn.includes('Cobalt')) mat.color.setHex(sk.secondary);
+        else if (mn.includes('Cyan') || mn.includes('Flame')) {
+          mat.color.setHex(sk.glow);
+          if (mat.emissive) mat.emissive.setHex(sk.glow);
+        }
+        if (mat.userData?.rimUniforms) mat.userData.rimUniforms.uRimCol.value.setHex(sk.glow);
       }
     });
   }
@@ -979,7 +1161,7 @@ export function createArenaStage(view) {
   loadModel('hero_mecha').then((tpl) => {
     if (heroLoaded) return;
     heroLoaded = true;
-    const m = cloneWithUniqueMaterials(tpl, true, false);
+    const m = cloneWithUniqueMaterials(tpl, true, false, { color: 0x48e8ff, power: 2.35, strength: 0.72 });
     m.traverse((o) => {
       if (o.name === 'Part_Base') heroParts.base = o;
       else if (o.name === 'Part_Torso') heroParts.torso = o;
@@ -1271,19 +1453,18 @@ export function createArenaStage(view) {
     g.position.copy(fromPos);
     g.scale.setScalar(scale);
     g.rotation.y = Math.atan2(-dirX, -dirZ);
-    const mat = new MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.92 });
+    const mat = new MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.94 });
     const outer = new Mesh(homing ? geoMissile : geoBolt, mat);
-    outer.scale.set(1.25, 1.25, 1.15);
+    outer.scale.set(1.32, 1.32, 1.18);
     const core = new Mesh(homing ? geoMissile : geoBolt, boltCoreMat);
     core.scale.set(0.68, 0.68, 0.90);
-    // Feathered trailing energy streak + additive bloom orb on every shot!
+    // True 3D Volumetric Tapered Energy Trail Cone (replaces flat 2D plane trail!)
     const trailMat = new MeshBasicMaterial({
-      map: vfxTex.dash, color: hex, transparent: true, opacity: 0.80, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+      color: hex, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false,
     });
-    const trail = new Mesh(geoUnitPlane, trailMat);
-    trail.rotation.x = -Math.PI / 2;
-    trail.position.set(0, 0, 0.68);
-    trail.scale.set(0.42, 1.35, 1);
+    const trail = new Mesh(geoTrailCone, trailMat);
+    trail.position.set(0, 0, 0.62);
+    trail.scale.set(homing ? 1.25 : 0.85, homing ? 1.25 : 0.85, homing ? 1.22 : 1.0);
     const haloMat = new SpriteMaterial({ map: vfxTex.glow, color: hex, transparent: true, opacity: 0.68, blending: AdditiveBlending, depthWrite: false });
     const halo = new Sprite(haloMat);
     halo.scale.setScalar(0.92);
@@ -1404,20 +1585,25 @@ export function createArenaStage(view) {
     fxList.push({ type: 'ring', mesh: m, mat, life, maxLife: life, maxScale });
   }
 
-  // AAA Feathered Volumetric Orbital Meteor Strike (replaces ugly flat yellow cylinder!)
+  // True 3D Volumetric Orbital Meteor Strike (3D meteor rock core + 3D plasma cylinder + energy torus rings!)
   function spawnMeteorStrike(targetX, targetZ) {
     const g = new Group();
-    g.position.set(targetX, 9.5, targetZ);
+    g.position.set(targetX, 0, targetZ);
     const mat = new MeshBasicMaterial({
-      map: vfxTex.beam, color: 0xff8c28, transparent: true, opacity: 0.94, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+      color: 0xff8c28, transparent: true, opacity: 0.72, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
     });
-    const p1 = new Mesh(geoUnitPlane, mat); p1.scale.set(3.8, 19.5, 1);
-    const p2 = new Mesh(geoUnitPlane, mat); p2.rotation.y = Math.PI / 2; p2.scale.set(3.8, 19.5, 1);
     const coreMat = new MeshBasicMaterial({
-      map: vfxTex.beam, color: 0xfff6c4, transparent: true, opacity: 0.95, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+      color: 0xfff6c4, transparent: true, opacity: 0.94, blending: AdditiveBlending, depthWrite: false,
     });
-    const c1 = new Mesh(geoUnitPlane, coreMat); c1.scale.set(1.4, 19.5, 1);
-    g.add(p1, p2, c1);
+    const colOuter = new Mesh(geoMagmaCol, mat);
+    colOuter.position.y = 8.5; colOuter.scale.set(1.25, 2.05, 1.25);
+    const colCore = new Mesh(geoMagmaCol, coreMat);
+    colCore.position.y = 8.5; colCore.scale.set(0.45, 2.05, 0.45);
+    const meteorRock = new Mesh(geoRockChunk, mat);
+    meteorRock.position.y = 0.85; meteorRock.scale.setScalar(3.4);
+    const ring1 = new Mesh(geoTorusRing, coreMat);
+    ring1.position.y = 1.2; ring1.scale.setScalar(2.2);
+    g.add(colOuter, colCore, meteorRock, ring1);
     vfxGroup.add(g);
     fxList.push({ type: 'pillar', mesh: g, mat, fillMat: coreMat, life: 0.46, maxLife: 0.46 });
 
@@ -1617,28 +1803,44 @@ export function createArenaStage(view) {
     }
   }
 
-  // 3D Swirling Singularity Black Hole (Smooth high-segment obsidian event horizon + feathered photon ring + swirling accretion vortex!)
+  // True 3D Volumetric Singularity Black Hole (Obsidian core + Tilted 3D Accretion Torus Rings + 8 Orbiting 3D Debris Rocks!)
   function spawnBlackHole(x, z, duration = 1.35, radius = 14.0) {
     const g = new Group();
-    g.position.set(x, 0.95, z);
+    g.position.set(x, 1.05, z);
     const coreMat = new MeshBasicMaterial({ color: 0x05010d });
     const core = new Mesh(geoSmoothSphere, coreMat);
-    const rimMat = new SpriteMaterial({ map: vfxTex.shock, color: 0x9b4dff, transparent: true, opacity: 0.95, blending: AdditiveBlending, depthWrite: false });
-    const rim = new Sprite(rimMat); rim.scale.setScalar(2.05);
-    const discMat = new MeshBasicMaterial({
-      map: vfxTex.medallion, color: 0x9b4dff, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false,
+    core.scale.setScalar(1.22);
+    const rimMat = new SpriteMaterial({ map: vfxTex.shock, color: 0x9b4dff, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false });
+    const rim = new Sprite(rimMat); rim.scale.setScalar(2.15);
+    const discMat = new MeshStandardMaterial({
+      color: 0x9b4dff, emissive: 0x7c2eff, emissiveIntensity: 1.65, transparent: true, opacity: 0.86, roughness: 0.18, depthWrite: false,
     });
-    const disc = new Mesh(geoQuadFlat, discMat); disc.position.y = -0.82; disc.scale.setScalar(4.6);
+    const disc = new Mesh(geoAccretionRing, discMat);
+    disc.scale.set(2.15, 0.45, 2.15);
+    disc.rotation.x = 0.34;
     const swirlMat = new MeshBasicMaterial({
-      map: vfxTex.slash, color: 0x38f6ff, transparent: true, opacity: 0.90, blending: AdditiveBlending, depthWrite: false,
+      color: 0x38f6ff, transparent: true, opacity: 0.88, blending: AdditiveBlending, depthWrite: false,
     });
-    const swirl = new Mesh(geoQuadFlat, swirlMat); swirl.position.y = -0.25; swirl.scale.setScalar(3.4);
-    const haloMat = new SpriteMaterial({ map: vfxTex.glow, color: 0x7a38ff, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false });
-    const halo = new Sprite(haloMat); halo.scale.setScalar(3.8);
-    g.add(halo, core, rim, disc, swirl);
+    const swirl = new Mesh(geoTorusRing, swirlMat);
+    swirl.scale.setScalar(1.52);
+    swirl.rotation.x = -0.38;
+    // 8 Orbiting 3D Rocky Debris Chunks swirling in 3D space around the singularity!
+    const debrisGroup = new Group();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const dist = 1.65 + (i % 3) * 0.48;
+      const rk = new Mesh(geoRockChunk, i % 2 === 0 ? discMat : swirlMat);
+      rk.position.set(Math.cos(a) * dist, (i % 3 - 1) * 0.36, Math.sin(a) * dist);
+      rk.scale.setScalar(0.65 + (i % 3) * 0.25);
+      rk.rotation.set(a, a * 1.3, 0.4);
+      debrisGroup.add(rk);
+    }
+    const haloMat = new SpriteMaterial({ map: vfxTex.glow, color: 0x7a38ff, transparent: true, opacity: 0.68, blending: AdditiveBlending, depthWrite: false });
+    const halo = new Sprite(haloMat); halo.scale.setScalar(3.6);
+    g.add(halo, core, rim, disc, swirl, debrisGroup);
     vfxGroup.add(g);
     spawnShockRing(new Vector3(x, 0.14, z), 0xb47bff, 6.2, 0.45);
-    blackHoles.push({ mesh: g, coreMat, rimMat, discMat, swirlMat, haloMat, disc, swirl, x, z, radius, life: duration, maxLife: duration });
+    blackHoles.push({ mesh: g, coreMat, rimMat, discMat, swirlMat, haloMat, disc, swirl, debrisGroup, x, z, radius, life: duration, maxLife: duration });
   }
 
   function getActivePickups() {
@@ -1672,20 +1874,22 @@ export function createArenaStage(view) {
       holder.add(sh);
     }
     if ((entity.maxShield || 0) > 0 && !entity.shieldBroken) {
-      const auraMat = new MeshBasicMaterial({ map: vfxTex.shock, color: 0x32ecff, transparent: true, opacity: 0.62, blending: AdditiveBlending, depthWrite: false });
-      const aura = new Mesh(geoQuadFlat, auraMat);
-      aura.position.y = 0.05;
-      aura.scale.setScalar(entity.isBoss ? 2.15 : 1.15);
+      const auraMat = new MeshBasicMaterial({
+        color: 0x32ecff, transparent: true, opacity: 0.22, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+      });
+      const aura = new Mesh(geoHemiDome, auraMat);
+      aura.position.y = 0.04;
+      aura.scale.setScalar(entity.isBoss ? 2.25 : 1.22);
       holder.add(aura);
       entity.shieldAura = aura;
     }
     if (entity.isElite) {
       const crownMat = new MeshBasicMaterial({
-        map: vfxTex.shock, color: 0xd946ff, transparent: true, opacity: 0.90, blending: AdditiveBlending, depthWrite: false,
+        color: 0xd946ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false,
       });
-      const crown = new Mesh(geoQuadFlat, crownMat);
-      crown.position.y = 0.06;
-      crown.scale.setScalar((entity.radius || 0.7) * 1.85);
+      const crown = new Mesh(geoTorusRing, crownMat);
+      crown.position.y = 0.14;
+      crown.scale.setScalar((entity.radius || 0.7) * 1.45);
       holder.add(crown);
       entity.eliteHalo = crown;
     }
@@ -1699,7 +1903,12 @@ export function createArenaStage(view) {
     try {
       const tpl = await loadModel(modelKey);
       if (entity.dead || entity.holder !== holder) return;
-      const root = cloneWithUniqueMaterials(tpl, true, false);
+      const rimCol = entity.isBoss
+        ? (bossTheme?.glow || 0xff9828)
+        : (entity.isElite ? 0xd946ff : (entity.role === 'treasure' ? 0xffe066 : 0xff6248));
+      const root = cloneWithUniqueMaterials(tpl, true, false, {
+        color: rimCol, power: 2.5, strength: entity.isBoss ? 0.76 : 0.56,
+      });
       root.scale.setScalar(scale);
       root.traverse((o) => {
         const nm = o.name || '';
@@ -1895,23 +2104,30 @@ export function createArenaStage(view) {
     if (muzzleLight.intensity > 0.05) muzzleLight.intensity *= Math.max(0, 1 - rawDt * 22);
 
     heroRing.rotation.y = t * (heroGiantFlag || heroFeverFlag ? 3.8 : 1.0);
+    heroDome.visible = heroGiantFlag || heroFeverFlag;
+    if (heroDome.visible) {
+      heroDome.rotation.y = -t * 1.6;
+      heroDome.scale.setScalar((heroGiantFlag ? 2.15 : 1.48) + Math.sin(t * 9) * 0.06);
+      heroDomeMat.color.setHex(heroGiantFlag ? 0xffe066 : 0xffae2b);
+      heroDomeMat.opacity = 0.14 + Math.sin(t * 10) * 0.05;
+    }
     if (heroGiantFlag) {
       heroRingMat.color.setHex(0xffe066);
       heroSoftGlowMat.color.setHex(0xffae2b);
-      heroRing.scale.setScalar(1.85 + Math.sin(t * 12) * 0.12);
+      heroRing.scale.setScalar(1.65 + Math.sin(t * 12) * 0.10);
       thrusterMat.color.setHex(0xffe066);
       thrustGlowMat.color.setHex(0xffe066);
     } else if (heroFeverFlag) {
       heroRingMat.color.setHex(0xffd138);
       heroSoftGlowMat.color.setHex(0xffae2b);
-      heroRing.scale.setScalar(1.14 + Math.sin(t * 14) * 0.08);
+      heroRing.scale.setScalar(1.06 + Math.sin(t * 14) * 0.07);
       thrusterMat.color.setHex(0xffae2b);
       thrustGlowMat.color.setHex(0xffae2b);
     } else {
       const sk = MECH_SKINS.find((s) => s.id === activeSkinId) || MECH_SKINS[0];
       heroRingMat.color.setHex(sk.glow);
       heroSoftGlowMat.color.setHex(sk.glow);
-      heroRing.scale.setScalar(0.95);
+      heroRing.scale.setScalar(0.86);
       thrusterMat.color.setHex(sk.glow);
       thrustGlowMat.color.setHex(sk.glow);
     }
@@ -1987,17 +2203,17 @@ export function createArenaStage(view) {
     const camGoalX = (rigFeedMode
       ? heroX * 0.72
       : Math.max(-maxTrackX, Math.min(maxTrackX, heroX + heroVx * 0.05))) + sx;
-    const camGoalY = (rigFeedMode ? 9.6 : 11.6) + camZoomOffset * 0.55 + sy;
-    const camGoalZ = heroZ + (rigFeedMode ? 10.0 : 12.6) + camZoomOffset * 0.65;
+    const camGoalY = (rigFeedMode ? 8.8 : 10.2) + camZoomOffset * 0.55 + sy;
+    const camGoalZ = heroZ + (rigFeedMode ? 10.6 : 13.4) + camZoomOffset * 0.65;
     const camLerpXZ = Math.min(1, rawDt * (rigFeedMode ? 7.5 : 14.0));
     camera.position.x += (camGoalX - camera.position.x) * camLerpXZ;
     camera.position.y += (camGoalY - camera.position.y) * Math.min(1, rawDt * 8.0);
     camera.position.z += (camGoalZ - camera.position.z) * camLerpXZ;
-    camera.lookAt(trackX, 0.45 + sy * 0.25, heroZ - (rigFeedMode ? 2.8 : 2.1));
+    camera.lookAt(trackX, 0.72 + sy * 0.25, heroZ - (rigFeedMode ? 2.5 : 1.4));
     view.updateShadowTarget(heroX, heroZ);
 
-    // Environment life: medallion pulse, islets, ocean, waterfalls, clouds, banners, braziers, motes
-    medallionMesh.rotation.y = t * 0.06;
+    // Environment life: 3D dais rune torus pulse, islets, ocean, waterfalls, clouds, banners, braziers, motes
+    medallionMesh.rotation.z = t * 0.35;
     centerGlowMat.opacity = 0.22 + Math.sin(t * 2.2) * 0.08;
     for (const it of isletMeshes) it.g.position.y = it.baseY + Math.sin(t * 0.8 + it.seed) * 0.28;
     seaTex.offset.x = (t * 0.035) % 1;
@@ -2344,8 +2560,9 @@ export function createArenaStage(view) {
         continue;
       }
       const k = Math.min(1, bh.life / bh.maxLife);
-      bh.disc.rotation.y = t * 6.5;
-      bh.swirl.rotation.y = -t * 10.5;
+      bh.disc.rotation.y = t * 5.2;
+      bh.swirl.rotation.y = -t * 8.5;
+      if (bh.debrisGroup) { bh.debrisGroup.rotation.y = t * 4.8; bh.debrisGroup.rotation.z = Math.sin(t * 3.2) * 0.25; }
       bh.mesh.scale.setScalar(0.75 + Math.sin((1 - k) * Math.PI) * 0.45);
       for (const e of entities) {
         if (e.dead) continue;
@@ -2448,23 +2665,24 @@ export function createArenaStage(view) {
     scene.remove(worldRoot);
     clearAllDynamic();
     for (const tex of Object.values(vfxTex)) tex?.dispose?.();
-    floorTex?.dispose?.(); floorNorm?.dispose?.(); seaTex?.dispose?.();
+    floorTex?.dispose?.(); floorNorm?.dispose?.(); floorRough?.dispose?.(); seaTex?.dispose?.();
     templeStoneTex?.dispose?.(); curbStoneTex?.dispose?.();
     geoQuadFlat.dispose(); geoUnitPlane.dispose(); geoBeamPlaneH.dispose(); geoBeamPlaneV.dispose(); geoXpGem.dispose(); geoSphere.dispose(); geoSmoothSphere.dispose();
     geoBolt.dispose(); geoMissile.dispose(); geoSawDisc.dispose(); geoSawTooth.dispose();
     geoFlameCone.dispose(); geoCrossV.dispose(); geoCrossH.dispose(); geoLane.dispose();
+    geoHemiDome.dispose(); geoTorusRing.dispose(); geoAccretionRing.dispose(); geoRockChunk.dispose(); geoMagmaCol.dispose(); geoTrailCone.dispose(); spokeGeo.dispose();
     bannerGeo.dispose(); waterfallGeo.dispose(); rayGeo.dispose(); thrusterGeo.dispose();
     padGeoBase.dispose(); padGeoCore.dispose(); padBaseMat.dispose();
     for (const jp of jumpPadMeshes) { jp.coreMat.dispose(); jp.ringMat.dispose(); jp.glowMat.dispose(); }
     jumpTargetOuterMat.dispose(); jumpTargetInnerMat.dispose();
     bossBeamOuterMat.dispose(); bossBeamCoreMat.dispose(); bossBeamGlowMat.dispose();
     shrineOuterMat.dispose(); shrineFillMat.dispose(); shrineBeamMat.dispose(); shrineGemMat.dispose(); cloneRingMat.dispose();
-    pGeo.dispose(); pMat.dispose(); floorMat.dispose(); rimMat.dispose(); cliffMat.dispose();
+    pGeo.dispose(); pMat.dispose(); floorMat.dispose(); rimMat.dispose(); rimTrimMat.dispose(); cliffMat.dispose();
     medallionMat.dispose(); centerGlowMat.dispose(); seaMat.dispose(); foamRingMat.dispose();
     cloudSpriteMat.dispose(); shrubMat.dispose(); shrubHiMat.dispose();
     brazierOuterMat.dispose(); brazierInnerMat.dispose(); brazierGlowMat.dispose();
     bannerMat.dispose(); waterfallMat.dispose(); mistMat.dispose(); skyHaloMat.dispose();
-    rayMat.dispose(); lockMat.dispose(); heroRingMat.dispose(); heroSoftGlowMat.dispose();
+    rayMat.dispose(); lockMat.dispose(); heroRingMat.dispose(); heroSoftGlowMat.dispose(); heroDomeMat.dispose();
     thrusterMat.dispose(); thrustGlowMat.dispose(); sawOrbitMat.dispose(); aimLineMat.dispose();
     boltCoreMat.dispose(); iceShellMat.dispose(); isletTopMat.dispose(); isletRimMat.dispose();
   }
