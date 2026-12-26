@@ -19,9 +19,13 @@ export function createInitialState() {
       totalDodges: 0,
       totalTreasures: 0,
       clearedStages: 0,
+      noHitClears: 0,
+      speedClears: 0,
     },
     claimedBounties: [],
     stageRanks: {},
+    bestTimes: {},
+    leaderboard: [],
   };
 }
 
@@ -57,9 +61,13 @@ export function createCloudProgress(state, onMerged) {
         totalDodges: state.stats?.totalDodges || 0,
         totalTreasures: state.stats?.totalTreasures || 0,
         clearedStages: state.clearedStages || 0,
+        noHitClears: state.stats?.noHitClears || 0,
+        speedClears: state.stats?.speedClears || 0,
       },
       claimedBounties: Array.from(new Set(state.claimedBounties || [])),
       stageRanks: state.stageRanks || {},
+      bestTimes: state.bestTimes || {},
+      leaderboard: Array.isArray(state.leaderboard) ? state.leaderboard.slice(0, 5) : [],
     });
   }
 
@@ -98,6 +106,20 @@ export function createCloudProgress(state, onMerged) {
     }
     if (parsed.stageRanks && typeof parsed.stageRanks === 'object') {
       state.stageRanks = { ...state.stageRanks, ...parsed.stageRanks };
+    }
+    if (parsed.bestTimes && typeof parsed.bestTimes === 'object') {
+      if (!state.bestTimes) state.bestTimes = {};
+      for (const [k, v] of Object.entries(parsed.bestTimes)) {
+        if (typeof v === 'number' && v > 0) {
+          state.bestTimes[k] = state.bestTimes[k] ? Math.min(state.bestTimes[k], v) : v;
+        }
+      }
+    }
+    if (Array.isArray(parsed.leaderboard)) {
+      const merged = [...(state.leaderboard || []), ...parsed.leaderboard]
+        .filter((r) => r && typeof r.score === 'number')
+        .sort((a, b) => b.score - a.score);
+      state.leaderboard = merged.slice(0, 5);
     }
   }
 

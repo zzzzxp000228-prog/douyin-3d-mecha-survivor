@@ -20,10 +20,124 @@ export function createAudio() {
   let ctx = null;
   let unlocked = false;
   let muted = false;
+  let paused = false;
+  let bgmWanted = false;
+  let bgmDucked = false;
+  let bgmBuffer = null;
+  let bgmLoading = null;
+  let bgmSource = null;
+  let bgmGain = null;
+  let bgmFallbackEl = null;
   const buffers = new Map();
   const loading = new Map();
   const fallbackEls = new Map();
   const lastPlayed = new Map();
+
+  function targetBgmVol() {
+    if (muted || paused || !bgmWanted) return 0;
+    return bgmDucked ? 0.14 : 0.30;
+  }
+
+  function syncBgmGain() {
+    const vol = targetBgmVol();
+    if (bgmGain && ctx) {
+      try {
+        bgmGain.gain.setValueAtTime(vol, ctx.currentTime);
+      } catch {}
+    }
+    if (bgmFallbackEl) {
+      bgmFallbackEl.volume = vol;
+      if (vol <= 0.001) {
+        try { bgmFallbackEl.pause(); } catch {}
+      } else if (unlocked && bgmFallbackEl.paused) {
+        const ret = bgmFallbackEl.play?.();
+        if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+      }
+    }
+  }
+
+  function startBgmInternal() {
+    if (!unlocked || !bgmWanted || paused) return;
+    const ac = ensureContext();
+    if (ac && bgmBuffer) {
+      if (bgmSource) {
+        syncBgmGain();
+        return;
+      }
+      try {
+        const src = ac.createBufferSource();
+        src.buffer = bgmBuffer;
+        src.loop = true;
+        const g = ac.createGain();
+        g.gain.value = targetBgmVol();
+        src.connect(g);
+        g.connect(ac.destination);
+        src.start(0);
+        bgmSource = src;
+        bgmGain = g;
+        return;
+      } catch {}
+    }
+    if (ac && !bgmBuffer && !bgmLoading && typeof fetch === 'function' && typeof ac.decodeAudioData === 'function') {
+      bgmLoading = fetch('assets/sfx/bgm_battle.mp3')
+        .then((res) => (res && res.ok ? res.arrayBuffer() : null))
+        .then((arr) => (arr ? ac.decodeAudioData(arr) : null))
+        .then((buf) => {
+          if (buf) {
+            bgmBuffer = buf;
+            if (bgmWanted && unlocked && !paused) startBgmInternal();
+          }
+        })
+        .catch(() => {})
+        .finally(() => { bgmLoading = null; });
+      return;
+    }
+    if (!ac && typeof Audio === 'function') {
+      try {
+        if (!bgmFallbackEl) {
+          bgmFallbackEl = new Audio('assets/sfx/bgm_battle.mp3');
+          bgmFallbackEl.loop = true;
+        }
+        syncBgmGain();
+      } catch {}
+    }
+  }
+
+  function startBgm() {
+    bgmWanted = true;
+    if (unlocked && !paused) startBgmInternal();
+  }
+
+  function stopBgm() {
+    bgmWanted = false;
+    if (bgmSource) {
+      try { bgmSource.stop(); } catch {}
+      try { bgmSource.disconnect(); } catch {}
+      bgmSource = null;
+    }
+    if (bgmGain) {
+      try { bgmGain.disconnect(); } catch {}
+      bgmGain = null;
+    }
+    if (bgmFallbackEl) {
+      try { bgmFallbackEl.pause(); } catch {}
+    }
+  }
+
+  function setBgmDuck(ducked) {
+    bgmDucked = !!ducked;
+    syncBgmGain();
+  }
+
+  function setPaused(nextPaused) {
+    paused = !!nextPaused;
+    if (ctx) {
+      if (paused && typeof ctx.suspend === 'function') ctx.suspend().catch(() => {});
+      else if (!paused && unlocked && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
+    }
+    syncBgmGain();
+    if (!paused && unlocked && bgmWanted) startBgmInternal();
+  }
 
   function ensureContext() {
     if (ctx) return ctx;
@@ -70,6 +184,7 @@ export function createAudio() {
         loadBuffer(nm);
       }
     }
+    if (bgmWanted && !paused) startBgmInternal();
   }
 
   function play(name, volume = 0.72, rate = 1.0) {
@@ -130,9 +245,13 @@ export function createAudio() {
 
   function setMuted(next) {
     muted = !!next;
+    syncBgmGain();
   }
 
   function dispose() {
+    stopBgm();
+    bgmBuffer = null;
+    bgmFallbackEl = null;
     buffers.clear();
     loading.clear();
     fallbackEls.clear();
@@ -142,5 +261,8 @@ export function createAudio() {
     ctx = null;
   }
 
-  return { unlock, play, preloadAll, vibrate, setMuted, isMuted: () => muted, dispose };
+  return {
+    unlock, play, preloadAll, vibrate, setMuted, isMuted: () => muted,
+    startBgm, stopBgm, setBgmDuck, setPaused, dispose,
+  };
 }

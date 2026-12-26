@@ -297,7 +297,7 @@ export function getMetaCost(id, curLv) {
   return m.baseCost + curLv * m.step;
 }
 
-// 8 Achievement Bounties with instant Coin Claims inside Camp!
+// 10 Achievement Bounties with instant Coin Claims inside Camp!
 export const BOUNTIES = [
   { id: 'kill20',   name: '初露锋芒',   desc: '累计击杀 20 只怪物',     stat: 'totalKills',     target: 20,  reward: 90  },
   { id: 'combo12',  name: '连斩狂人',   desc: '单局达成 12 连斩狂暴',   stat: 'maxCombo',       target: 12,  reward: 110 },
@@ -305,6 +305,8 @@ export const BOUNTIES = [
   { id: 'synergy1', name: '元素共鸣',   desc: '局内激活 1 个双技羁绊',  stat: 'totalSynergies', target: 1,   reward: 130 },
   { id: 'dodge1',   name: '闪避之王',   desc: '冲刺触发 1 次极限闪避',  stat: 'totalDodges',    target: 1,   reward: 110 },
   { id: 'chest1',   name: '寻宝猎人',   desc: '击杀 1 只黄金财宝虫',    stat: 'totalTreasures', target: 1,   reward: 140 },
+  { id: 'nohit1',   name: '无伤战神',   desc: '单局无伤通关任意关卡',   stat: 'noHitClears',    target: 1,   reward: 220 },
+  { id: 'speed1',   name: '极速破阵',   desc: '90秒内极速通关任意关卡', stat: 'speedClears',    target: 1,   reward: 200 },
   { id: 'stage3',   name: '神殿征服者', desc: '通关第 3 关太阳王座',    stat: 'clearedStages',  target: 3,   reward: 220 },
   { id: 'kill150',  name: '割草无双',   desc: '累计击杀 150 只怪物',    stat: 'totalKills',     target: 150, reward: 260 },
 ];

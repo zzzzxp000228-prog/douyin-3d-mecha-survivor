@@ -451,6 +451,110 @@ export function createArenaStage(view) {
     }
   }
 
+  // -------------------- Jump Pad Aerial Slam Red/Cyan Ground Target Reticle --------------------
+  const jumpTargetGroup = new Group();
+  jumpTargetGroup.visible = false;
+  const jumpTargetOuterMat = new MeshBasicMaterial({
+    map: vfxTex.shock, color: 0x38f6ff, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false,
+  });
+  const jumpTargetOuter = new Mesh(geoQuadFlat, jumpTargetOuterMat);
+  jumpTargetOuter.position.y = 0.055;
+  jumpTargetOuter.scale.setScalar(6.5);
+  const jumpTargetInnerMat = new MeshBasicMaterial({
+    map: vfxTex.reticle, color: 0xff4252, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false,
+  });
+  const jumpTargetInner = new Mesh(geoQuadFlat, jumpTargetInnerMat);
+  jumpTargetInner.position.y = 0.065;
+  jumpTargetInner.scale.setScalar(3.4);
+  jumpTargetGroup.add(jumpTargetOuter, jumpTargetInner);
+  worldRoot.add(jumpTargetGroup);
+
+  function setJumpLandingTarget(active, x = 0, z = 0, progress = 0) {
+    jumpTargetGroup.visible = !!active;
+    if (!active) return;
+    jumpTargetGroup.position.set(x, 0, z);
+    const p = Math.max(0, Math.min(1, progress));
+    jumpTargetOuter.rotation.y = p * 2.4;
+    jumpTargetOuter.scale.setScalar(6.6 * (0.72 + p * 0.28));
+    jumpTargetOuterMat.opacity = 0.45 + p * 0.45;
+    jumpTargetInner.rotation.y = -p * 4.2;
+    jumpTargetInner.scale.setScalar(Math.max(1.2, 4.4 - p * 2.6));
+    jumpTargetInnerMat.opacity = 0.65 + p * 0.32;
+  }
+
+  // -------------------- World Boss Signature 3D Sweeping Laser Beam --------------------
+  const bossBeamGroup = new Group();
+  bossBeamGroup.visible = false;
+  const bossBeamOuterMat = new MeshBasicMaterial({
+    map: vfxTex.beam, color: 0xff5a18, transparent: true, opacity: 0.88, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+  });
+  const bossBeamCoreMat = new MeshBasicMaterial({
+    color: 0xfff4c4, transparent: true, opacity: 0.95, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+  });
+  const bossBeamH = new Mesh(geoBeamPlaneH, bossBeamOuterMat);
+  const bossBeamV = new Mesh(geoBeamPlaneV, bossBeamOuterMat);
+  const bossBeamCore = new Mesh(geoBeamPlaneH, bossBeamCoreMat);
+  const bossBeamGlowMat = new SpriteMaterial({
+    map: vfxTex.glow, color: 0xff7824, transparent: true, opacity: 0.85, blending: AdditiveBlending, depthWrite: false,
+  });
+  const bossBeamMuzzle = new Sprite(bossBeamGlowMat);
+  bossBeamMuzzle.scale.setScalar(2.6);
+  bossBeamGroup.add(bossBeamH, bossBeamV, bossBeamCore, bossBeamMuzzle);
+  worldRoot.add(bossBeamGroup);
+
+  function setBossBeam(active, ox = 0, oz = 0, yaw = 0, length = 14, telegraph = false, colorHex = 0xff5a18) {
+    bossBeamGroup.visible = !!active;
+    if (!active) return;
+    bossBeamGroup.position.set(ox, 1.15, oz);
+    bossBeamGroup.rotation.y = yaw;
+    const widthOuter = telegraph ? 0.48 : 1.55;
+    const widthCore = telegraph ? 0.14 : 0.46;
+    bossBeamOuterMat.color.setHex(telegraph ? 0xff3b52 : colorHex);
+    bossBeamOuterMat.opacity = telegraph ? 0.46 : 0.92;
+    bossBeamCoreMat.opacity = telegraph ? 0.38 : 0.96;
+    bossBeamGlowMat.color.setHex(telegraph ? 0xff3b52 : colorHex);
+    bossBeamGlowMat.opacity = telegraph ? 0.45 : 0.92;
+    bossBeamH.position.set(0, 0, length * 0.5);
+    bossBeamH.scale.set(widthOuter, 1, length);
+    bossBeamV.position.set(0, 0, length * 0.5);
+    bossBeamV.scale.set(widthOuter * 0.8, 1, length);
+    bossBeamCore.position.set(0, 0.02, length * 0.5);
+    bossBeamCore.scale.set(widthCore, 1, length);
+    bossBeamMuzzle.scale.setScalar(telegraph ? 1.6 : 3.2);
+  }
+
+  function spawnMagmaPillar(x, z, colorHex = 0xff5a18) {
+    const g = new Group();
+    g.position.set(x, 0, z);
+    const pMat = new MeshBasicMaterial({
+      map: vfxTex.beam, color: colorHex, transparent: true, opacity: 0.94, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    });
+    const cMat = new MeshBasicMaterial({
+      color: 0xffe888, transparent: true, opacity: 0.92, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    });
+    const p1 = new Mesh(geoUnitPlane, pMat); p1.position.y = 4.2; p1.scale.set(2.4, 8.8, 1);
+    const p2 = new Mesh(geoUnitPlane, pMat); p2.position.y = 4.2; p2.rotation.y = Math.PI / 2; p2.scale.set(2.4, 8.8, 1);
+    const pc = new Mesh(geoUnitPlane, cMat); pc.position.y = 4.2; pc.scale.set(0.85, 8.8, 1);
+    g.add(p1, p2, pc);
+    vfxGroup.add(g);
+    fxList.push({ type: 'pillar', mesh: g, mat: pMat, fillMat: cMat, life: 0.62, maxLife: 0.62 });
+    const scMat = new MeshBasicMaterial({ map: vfxTex.scorch, color: 0xff9838, transparent: true, opacity: 0.88, depthWrite: false });
+    const sc = new Mesh(geoQuadFlat, scMat);
+    sc.position.set(x, 0.04, z); sc.scale.setScalar(2.4);
+    vfxGroup.add(sc);
+    fxList.push({ type: 'scorch', mesh: sc, mat: scMat, life: 2.2, maxLife: 2.2 });
+    spawnShockRing(new Vector3(x, 0.16, z), colorHex, 3.6, 0.36);
+    spawnDebrisBurst(new Vector3(x, 0.8, z), 0xff8824, 8, 7.6, 1.0, 0.42);
+    addShake(0.14);
+  }
+
+  function spawnBlizzardBurst(x, z, radius = 3.6) {
+    spawnShockRing(new Vector3(x, 0.18, z), 0x42f5ff, radius * 1.15, 0.44);
+    spawnShockRing(new Vector3(x, 0.24, z), 0xc8fbff, radius * 0.72, 0.36);
+    spawnDebrisBurst(new Vector3(x, 0.9, z), 0x72ffff, 10, 7.4, 1.0, 0.44);
+    addShake(0.12);
+  }
+
   // -------------------- Dynamic 3D Capture Shrine (Risk-Reward Wild Blessing Pylon!) --------------------
   const shrineGroup = new Group();
   shrineGroup.visible = false;
@@ -1705,6 +1809,8 @@ export function createArenaStage(view) {
     xpOrbs.length = 0; healOrbs.length = 0; magnetOrbs.length = 0; chestOrbs.length = 0; supplyPods.length = 0; blackHoles.length = 0; fxList.length = 0; dyingList.length = 0;
     shrineGroup.visible = false;
     cloneGroup.visible = false;
+    jumpTargetGroup.visible = false;
+    bossBeamGroup.visible = false;
     heroJumpY = 0; heroGiantFlag = false; heroCurrentScale = 1.0; heroCloneActive = false; heroTimeFreezeFlag = false;
     lockTargetEntity = null;
     lockGroup.visible = false;
@@ -2350,6 +2456,8 @@ export function createArenaStage(view) {
     bannerGeo.dispose(); waterfallGeo.dispose(); rayGeo.dispose(); thrusterGeo.dispose();
     padGeoBase.dispose(); padGeoCore.dispose(); padBaseMat.dispose();
     for (const jp of jumpPadMeshes) { jp.coreMat.dispose(); jp.ringMat.dispose(); jp.glowMat.dispose(); }
+    jumpTargetOuterMat.dispose(); jumpTargetInnerMat.dispose();
+    bossBeamOuterMat.dispose(); bossBeamCoreMat.dispose(); bossBeamGlowMat.dispose();
     shrineOuterMat.dispose(); shrineFillMat.dispose(); shrineBeamMat.dispose(); shrineGemMat.dispose(); cloneRingMat.dispose();
     pGeo.dispose(); pMat.dispose(); floorMat.dispose(); rimMat.dispose(); cliffMat.dispose();
     medallionMat.dispose(); centerGlowMat.dispose(); seaMat.dispose(); foamRingMat.dispose();
@@ -2368,6 +2476,10 @@ export function createArenaStage(view) {
     applyHeroSkin,
     setHeroState,
     setJumpPadStates,
+    setJumpLandingTarget,
+    setBossBeam,
+    spawnMagmaPillar,
+    spawnBlizzardBurst,
     setShrineState,
     getClonePos,
     getActivePickups,

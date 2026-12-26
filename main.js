@@ -143,10 +143,12 @@ dy.onLifecycleChange((lc) => {
   }
   if (paused) {
     active?.cancel?.();
+    audio.setPaused(true);
     if (frameId !== null) { cancelAnimationFrame(frameId); frameId = null; }
     cloud.flushNow();
     return;
   }
+  audio.setPaused(false);
   if (wasPaused) last = performance.now();
   if (changed || activeName !== wanted) {
     layout({ deferHud: true });

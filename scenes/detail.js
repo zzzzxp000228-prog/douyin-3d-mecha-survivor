@@ -47,6 +47,14 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
   let runEnded = false;
   let resultWin = false;
   let resultRank = 'S';
+  let runDamageTaken = 0;
+  let resultNoHit = false;
+  let resultSpeedClear = false;
+  let resultNewRecord = false;
+  let resultTime = 0;
+  let bossHazards = [];
+  let bossBeam = null;
+  let chillTimer = 0;
 
   // Interactive 3D Playground Toys (Jump Pads, Capture Shrine, Giant Titan, Time Freeze, Holo-Clone)
   let jumpPadCds = [0, 0, 0, 0];
@@ -133,10 +141,15 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       state.stats = {
         totalKills: 0, maxCombo: 0, totalBarrels: 0,
         totalSynergies: 0, totalDodges: 0, totalTreasures: 0, clearedStages: 0,
+        noHitClears: 0, speedClears: 0,
       };
     }
+    if (typeof state.stats.noHitClears !== 'number') state.stats.noHitClears = 0;
+    if (typeof state.stats.speedClears !== 'number') state.stats.speedClears = 0;
     if (!Array.isArray(state.claimedBounties)) state.claimedBounties = [];
     if (!state.stageRanks) state.stageRanks = {};
+    if (!state.bestTimes) state.bestTimes = {};
+    if (!Array.isArray(state.leaderboard)) state.leaderboard = [];
     return state.stats;
   }
 
@@ -191,7 +204,8 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     const od = upLv.overdrive || 0;
     const odMult = 1 + (od >= 1 ? 0.10 : 0) + (od >= 4 ? 0.10 : 0);
     const feverMult = feverTimer > 0 ? 1.22 : 1.0;
-    return 6.8 * sk.bonusSpd * metaMult * odMult * feverMult;
+    const chillMult = chillTimer > 0 ? 0.72 : 1.0;
+    return 6.8 * sk.bonusSpd * metaMult * odMult * feverMult * chillMult;
   }
 
   function getCritChance() {
@@ -256,6 +270,14 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     runEnded = false;
     resultWin = false;
     resultRank = 'S';
+    runDamageTaken = 0;
+    resultNoHit = false;
+    resultSpeedClear = false;
+    resultNewRecord = false;
+    resultTime = 0;
+    bossHazards = [];
+    bossBeam = null;
+    chillTimer = 0;
     jumpPadCds = [0, 0, 0, 0];
     jumpPadT = 0; jumpY = 0;
     shrine = { active: false, x: 11.2, z: -5.5, progress: 0, colorHex: 0xffd138, blessingIdx: 0 };
@@ -431,6 +453,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     if (invulnT > 0 || dashT > 0 || jumpPadT > 0 || giantTimer > 0 || overlay !== null) return;
     const dmgReduction = Math.max(0.55, 1 - (state.meta?.armor || 0) * 0.06);
     const finalDmg = Math.max(3, Math.round(amount * dmgReduction));
+    runDamageTaken += finalDmg;
     heroHp = Math.max(0, heroHp - finalDmg);
     invulnT = 0.65;
     hitFlash = 1.0;
@@ -686,25 +709,53 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     joyDz = 0;
     const hpPct = heroHp / Math.max(1, heroMaxHp);
     resultRank = win ? (hpPct >= 0.82 ? 'SSS' : (hpPct >= 0.52 ? 'S' : 'A')) : 'B';
+    resultTime = Math.max(1, Math.round(runElapsed * 10) / 10);
+    resultNoHit = win && runDamageTaken === 0;
+    resultSpeedClear = win && runElapsed <= 90;
+    resultNewRecord = false;
+    const runScore = kills * 100 + level * 250 + (win ? 500 : 0) + (resultNoHit ? 600 : 0) + (resultSpeedClear ? 400 : 0);
+    const st = ensureStats();
     if (win) {
       runCoins += stageCfg.rewardCoins;
       state.coins = (state.coins || 0) + stageCfg.rewardCoins;
+      if (resultNoHit) st.noHitClears += 1;
+      if (resultSpeedClear) st.speedClears += 1;
       if (isEndless) {
         state.bestEndless = Math.max(state.bestEndless || 0, endlessFloor);
       } else {
         state.clearedStages = Math.max(state.clearedStages || 0, stageNum);
-        ensureStats().clearedStages = state.clearedStages;
+        st.clearedStages = state.clearedStages;
         const order = { A: 1, S: 2, SSS: 3 };
         const prev = state.stageRanks?.[stageNum];
         if (!prev || (order[resultRank] || 0) > (order[prev] || 0)) {
           state.stageRanks[stageNum] = resultRank;
         }
+        const prevTime = state.bestTimes?.[stageNum];
+        if (!prevTime || resultTime < prevTime) {
+          state.bestTimes[stageNum] = resultTime;
+          resultNewRecord = true;
+        }
         if (stageNum >= (state.bestStage || 1) && stageNum < STAGES.length) {
           state.bestStage = stageNum + 1;
         }
       }
+      state.leaderboard.push({
+        stage: stageCfg.name,
+        time: resultTime,
+        kills,
+        rank: resultRank,
+        noHit: resultNoHit,
+        score: runScore,
+      });
+      state.leaderboard.sort((a, b) => b.score - a.score);
+      state.leaderboard = state.leaderboard.slice(0, 5);
     }
-    state.bestScore = Math.max(state.bestScore || 0, kills * 100 + level * 250);
+    if (runScore > (state.bestScore || 0)) {
+      state.bestScore = runScore;
+      resultNewRecord = true;
+    }
+    stage.setBossBeam(false);
+    stage.setJumpLandingTarget(false);
     cloud.markDirty();
     cloud.flushNow();
     refreshHud({ immediate: true });
@@ -833,11 +884,13 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
   function mount() {
     mounted = true;
+    audio.startBgm();
     startRun(Math.min(STAGES.length, state.bestStage || 1), false, 1);
   }
 
   function unmount() {
     mounted = false;
+    audio.stopBgm();
     bossWinTimer = 0;
     joyPointerId = null;
     pressedBtn = null;
@@ -928,6 +981,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
   function update(t, rawDt) {
     if (!mounted) return;
+    audio.setBgmDuck(overlay !== null);
     if (overlay !== null) {
       if (overlayGuardT > 0) overlayGuardT = Math.max(0, overlayGuardT - rawDt);
       stage.update(t, 0.0001, entities, 0);
@@ -944,6 +998,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
     runElapsed += rawDt;
     if (invulnT > 0) invulnT -= rawDt;
+    if (chillTimer > 0) chillTimer = Math.max(0, chillTimer - rawDt);
     if (giantTimer > 0) giantTimer = Math.max(0, giantTimer - rawDt);
     if (timeFreezeTimer > 0) timeFreezeTimer = Math.max(0, timeFreezeTimer - rawDt);
     if (cloneTimer > 0) cloneTimer = Math.max(0, cloneTimer - rawDt);
@@ -1087,6 +1142,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       }
     }
     stage.setJumpPadStates(jumpPadCds);
+    stage.setJumpLandingTarget(jumpPadT > 0, jumpTx, jumpTz, jumpPadT > 0 ? (1 - Math.max(0, jumpPadT / jumpPadDur)) : 0);
 
     // Giant Titan Mode: Stomp straight through mobs for huge crush damage!
     if (giantTimer > 0 && jumpPadT <= 0) {
@@ -1447,6 +1503,14 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       }
 
       if (e.isBoss) {
+        if (!e.phase2 && e.hp <= e.maxHp * 0.5) {
+          e.phase2 = true;
+          audio.play('boss_roar', 0.85, 1.12);
+          stage.spawnShockRing(new Vector3(e.x, 0.22, e.z), 0xff4c24, 6.2, 0.48);
+          stage.addShake(0.28);
+          showBanner(`★ ${e.name} 狂暴二阶段! ★`, '#ff5252', 1.9);
+        }
+        const cdMult = e.phase2 ? 0.82 : 1.0;
         if (e.jumpT > 0) {
           e.jumpT -= rawDt;
           const k = 1 - Math.max(0, e.jumpT / e.jumpDur);
@@ -1460,28 +1524,76 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
             audio.play('boss_explode', 0.65);
             if (Math.hypot(heroX - e.x, heroZ - e.z) < 3.6) damageHero(e.dmg + 8);
           }
+        } else if (bossBeam && bossBeam.boss === e) {
+          e.moveSpeed = 0;
+          e.yaw = bossBeam.yaw;
         } else {
-          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * rawDt, e.z + (dz / dist) * e.speed * rawDt, e.radius);
+          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * (e.phase2 ? 1.14 : 1.0) * rawDt, e.z + (dz / dist) * e.speed * (e.phase2 ? 1.14 : 1.0) * rawDt, e.radius);
           e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed;
           e.stateCd -= rawDt;
           if (e.stateCd <= 0) {
             e.atkAnim = 0.55;
             e.atkIdx = (e.atkIdx + 1) % 3;
+            const worldId = stageCfg.worldId % WORLDS.length;
             if (e.atkIdx === 0) {
-              e.stateCd = 2.6;
-              for (let k = 0; k < 8; k++) {
-                const a = (k / 8) * Math.PI * 2 + runElapsed;
-                stage.spawnEnemyOrb(new Vector3(e.x, 1.35, e.z), Math.cos(a), Math.sin(a), 7.4, e.dmg, 0xff4252);
+              e.stateCd = 2.5 * cdMult;
+              const orbCount = e.phase2 ? 10 : 8;
+              const orbCol = worldId === 2 ? 0x42f5ff : (worldId === 1 ? 0xff7a2b : 0xff4252);
+              for (let k = 0; k < orbCount; k++) {
+                const a = (k / orbCount) * Math.PI * 2 + runElapsed;
+                stage.spawnEnemyOrb(new Vector3(e.x, 1.35, e.z), Math.cos(a), Math.sin(a), 7.6, e.dmg, orbCol);
               }
             } else if (e.atkIdx === 1) {
-              e.stateCd = 3.2;
+              e.stateCd = 3.1 * cdMult;
               const land = stage.resolveArenaPos(heroX, heroZ, e.radius);
               e.sx = e.x; e.sz = e.z; e.tx = land.x; e.tz = land.z;
-              e.jumpDur = 0.95; e.jumpT = 0.95;
-              stage.spawnTelegraphRing(land.x, land.z, 3.5, 0.95);
+              e.jumpDur = 0.92; e.jumpT = 0.92;
+              stage.spawnTelegraphRing(land.x, land.z, 3.5, 0.92);
             } else {
-              e.stateCd = 3.0;
-              for (let k = 0; k < 3; k++) spawnEnemy('roller', false);
+              // World-Specific Signature Boss Ultimate Skill!
+              if (worldId === 0) {
+                // World 0: 熔核巨角霸王 — 烈焰激光横扫 (110° sweeping thermal laser)
+                e.stateCd = 3.8 * cdMult;
+                const aimYaw = Math.atan2(heroX - e.x, heroZ - e.z);
+                const sweepDir = Math.random() < 0.5 ? 1 : -1;
+                bossBeam = {
+                  boss: e, phase: 'telegraph', t: 0.72, dur: 1.35,
+                  startYaw: aimYaw - sweepDir * 0.95, sweepDir, yaw: aimYaw - sweepDir * 0.95,
+                  length: 14.5, dmg: e.dmg + 4,
+                };
+                audio.play('boss_roar', 0.75, 1.15);
+                addPopup(e.x, 2.7, e.z, '烈焰激光横扫!', '#ff7a2b', true, true);
+              } else if (worldId === 1) {
+                // World 1: 赤炎炼狱魔像 — 岩浆柱墙 (5 erupting lava columns in cross/line!)
+                e.stateCd = 3.5 * cdMult;
+                const dirX = dx / dist; const dirZ = dz / dist;
+                const perpX = -dirZ; const perpZ = dirX;
+                const offsets = [-5.0, -2.5, 0, 2.5, 5.0];
+                for (let k = 0; k < offsets.length; k++) {
+                  const pt = stage.resolveArenaPos(heroX + perpX * offsets[k], heroZ + perpZ * offsets[k], 0.9);
+                  stage.spawnTelegraphRing(pt.x, pt.z, 2.35, 0.90);
+                  bossHazards.push({ type: 'magma', x: pt.x, z: pt.z, delay: 0.90, radius: 2.35, dmg: e.dmg + 6 });
+                }
+                audio.play('boss_roar', 0.72, 0.92);
+                addPopup(e.x, 2.7, e.z, '岩浆柱墙喷发!', '#ff6b18', true, true);
+              } else {
+                // World 2: 冰冠星穹泰坦 — 冰霜暴风雪 (3 storm rings + spiral frost shards + chill!)
+                e.stateCd = 3.5 * cdMult;
+                const stormCount = e.phase2 ? 4 : 3;
+                for (let k = 0; k < stormCount; k++) {
+                  const ang = (k / stormCount) * Math.PI * 2 + runElapsed;
+                  const rad = k === 0 ? 0.5 : 3.6;
+                  const pt = stage.resolveArenaPos(heroX + Math.cos(ang) * rad, heroZ + Math.sin(ang) * rad, 1.0);
+                  stage.spawnTelegraphRing(pt.x, pt.z, 3.2, 0.88);
+                  bossHazards.push({ type: 'blizzard', x: pt.x, z: pt.z, delay: 0.88, radius: 3.2, dmg: e.dmg + 2 });
+                }
+                for (let k = 0; k < 10; k++) {
+                  const a = (k / 10) * Math.PI * 2 + runElapsed * 1.5;
+                  stage.spawnEnemyOrb(new Vector3(e.x, 1.35, e.z), Math.cos(a), Math.sin(a), 6.8, e.dmg, 0x72ffff);
+                }
+                audio.play('react_vortex', 0.78, 0.88);
+                addPopup(e.x, 2.7, e.z, '冰霜暴风雪!', '#5ce8ff', true, true);
+              }
             }
           }
         }
@@ -1535,6 +1647,70 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       if (e.dmg > 0 && !(e.isBoss && (e.jumpY || 0) > 1.2) && dist < e.radius + 0.58 && e.touchCd <= 0) {
         e.touchCd = 0.85;
         damageHero(e.dmg);
+      }
+    }
+
+    // -------------------- Boss Signature Sweeping Laser & Delayed Magma/Blizzard Hazards --------------------
+    if (bossBeam) {
+      const b = bossBeam.boss;
+      if (!b || b.dead || timeFreezeTimer > 0) {
+        if (!b || b.dead) {
+          bossBeam = null;
+          stage.setBossBeam(false);
+        }
+      } else {
+        bossBeam.t -= rawDt;
+        if (bossBeam.phase === 'telegraph') {
+          stage.setBossBeam(true, b.x, b.z, bossBeam.yaw, bossBeam.length, true, 0xff4252);
+          if (bossBeam.t <= 0) {
+            bossBeam.phase = 'sweep';
+            bossBeam.t = bossBeam.dur;
+            audio.play('gun_railgun', 0.72, 0.85);
+            stage.addShake(0.18);
+          }
+        } else {
+          const prog = 1 - Math.max(0, bossBeam.t / bossBeam.dur);
+          bossBeam.yaw = bossBeam.startYaw + bossBeam.sweepDir * prog * 1.92;
+          stage.setBossBeam(true, b.x, b.z, bossBeam.yaw, bossBeam.length, false, 0xff5a18);
+          // Point-to-segment collision against hero
+          const bx = Math.sin(bossBeam.yaw);
+          const bz = Math.cos(bossBeam.yaw);
+          const rx = heroX - b.x;
+          const rz = heroZ - b.z;
+          const proj = Math.max(0, Math.min(bossBeam.length, rx * bx + rz * bz));
+          const cx = b.x + bx * proj;
+          const cz = b.z + bz * proj;
+          if (Math.hypot(heroX - cx, heroZ - cz) < 1.15) {
+            damageHero(bossBeam.dmg);
+          }
+          if (bossBeam.t <= 0) {
+            bossBeam = null;
+            stage.setBossBeam(false);
+          }
+        }
+      }
+    }
+
+    if (bossHazards.length > 0 && timeFreezeTimer <= 0) {
+      for (let i = bossHazards.length - 1; i >= 0; i--) {
+        const hz = bossHazards[i];
+        hz.delay -= rawDt;
+        if (hz.delay <= 0) {
+          if (hz.type === 'magma') {
+            stage.spawnMagmaPillar(hz.x, hz.z, 0xff5a18);
+            audio.play('react_meltdown', 0.56);
+            if (Math.hypot(heroX - hz.x, heroZ - hz.z) < hz.radius) damageHero(hz.dmg);
+          } else {
+            stage.spawnBlizzardBurst(hz.x, hz.z, hz.radius);
+            audio.play('react_vortex', 0.52, 1.15);
+            if (Math.hypot(heroX - hz.x, heroZ - hz.z) < hz.radius) {
+              damageHero(hz.dmg);
+              chillTimer = Math.max(chillTimer, 1.8);
+              addPopup(heroX, 1.85, heroZ, '冰霜减速!', '#5ce8ff', false, false);
+            }
+          }
+          bossHazards.splice(i, 1);
+        }
       }
     }
 
@@ -1704,6 +1880,9 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     const activeUpgrades = UPGRADES
       .filter((u) => (upLv[u.id] || 0) > 0)
       .map((u) => ({ id: u.id, icon: u.icon, color: u.color, lv: upLv[u.id] }));
+    const activeSynergies = SYNERGIES
+      .filter((s) => unlockedSynergies.has(s.id))
+      .map((s) => ({ id: s.id, name: s.name, color: s.color }));
 
     const st = ensureStats();
     const bountyList = BOUNTIES.map((b) => {
@@ -1771,11 +1950,21 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       remEnemies: waveQueue.length + entities.filter((e) => !e.dead && e.role !== 'treasure').length,
       resultWin,
       resultRank,
+      resultTime,
+      resultNoHit,
+      resultSpeedClear,
+      resultNewRecord,
       synergyCount: unlockedSynergies.size,
+      activeSynergies,
       rerollsLeft,
       unclaimedCount: countUnclaimedBounties(),
       bountyList,
       stageRanks: state.stageRanks || {},
+      bestTimes: state.bestTimes || {},
+      bestScore: state.bestScore || 0,
+      noHitClears: st.noHitClears || 0,
+      speedClears: st.speedClears || 0,
+      leaderboard: state.leaderboard || [],
       bestStage: state.bestStage || 1,
       bestEndless: state.bestEndless || 0,
       ownedSkins: state.ownedSkins || ['vanguard'],

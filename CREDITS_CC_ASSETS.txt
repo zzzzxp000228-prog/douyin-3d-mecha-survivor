@@ -5,7 +5,7 @@ Original 3D Stylized Assets & Open-Source Libraries — 《3D星穹机甲：元�
    - hero_mecha.gltf, enemy_roller.gltf, enemy_dasher.gltf, enemy_shield.gltf,
      enemy_mortar.gltf, boss_titan.gltf, env_props.gltf
    - tex_stone_floor.jpg, tex_stone_normal.jpg
-   - Offline 44.1 kHz MP3 SFX (assets/sfx/*.mp3)
+   - Offline 44.1 kHz MP3 SFX & looping synth battle BGM (assets/sfx/*.mp3, assets/sfx/bgm_battle.mp3)
 
 2. Open-Source Runtime Dependencies:
    - Three.js r160.1 (MIT License) — vendor/three/

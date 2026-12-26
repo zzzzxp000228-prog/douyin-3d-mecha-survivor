@@ -744,10 +744,29 @@ export function createView(canvas) {
       }
     }
 
+    // Active Dual-Weapon Synergy Strip (4 Synergy Badges!)
+    if (Array.isArray(model.activeSynergies) && model.activeSynergies.length > 0 && !model.boss) {
+      const synY = subY + 34;
+      let sx = barX;
+      for (let i = 0; i < Math.min(4, model.activeSynergies.length); i++) {
+        const syn = model.activeSynergies[i];
+        const sw = 74;
+        if (sx + sw > barX + barW - 52) break;
+        drawPill(ctx, sx, synY, sw, 20, {
+          radius: 10, fill: 'rgba(26, 20, 42, 0.88)', stroke: syn.color || '#ffd166', lineWidth: 1.4,
+        });
+        drawText(ctx, `★${syn.name}`, sx + sw / 2, synY + 10, sw - 8, 13, {
+          font, maxSize: 10, minSize: 8, color: syn.color || '#ffe066',
+        });
+        sx += sw + 5;
+      }
+    }
+
     // Active Wild Blessing Pill (Giant Titan / Time Freeze / Holo-Clone) OR FEVER / Combo Streak!
+    const synOffset = (Array.isArray(model.activeSynergies) && model.activeSynergies.length > 0 && !model.boss) ? 24 : 0;
     if (model.activeBuff) {
       const bf = model.activeBuff;
-      const fy = subY + (model.boss ? 78 : 38);
+      const fy = subY + (model.boss ? 78 : 38 + synOffset);
       const fw = Math.min(226, barW * 0.74);
       const fx = topBand.cx - fw / 2;
       drawPill(ctx, fx, fy, fw, 26, {
@@ -760,7 +779,7 @@ export function createView(canvas) {
         font, maxSize: 12, minSize: 9, color: '#ffffff',
       });
     } else if ((model.feverRatio || 0) > 0.01) {
-      const fy = subY + (model.boss ? 78 : 38);
+      const fy = subY + (model.boss ? 78 : 38 + synOffset);
       const fw = Math.min(220, barW * 0.72);
       const fx = topBand.cx - fw / 2;
       drawPill(ctx, fx, fy, fw, 26, {
@@ -773,7 +792,7 @@ export function createView(canvas) {
         font, maxSize: 12, minSize: 9, color: '#ffffff',
       });
     } else if ((model.combo || 0) >= 3) {
-      const cy = subY + (model.boss ? 80 : 40);
+      const cy = subY + (model.boss ? 80 : 40 + synOffset);
       const cw = 98;
       drawPill(ctx, barX, cy, cw, 28, {
         radius: 14, fill: '#ff7a18', lipColor: '#b83606', stroke: '#fff2b8', lineWidth: 1.8, gloss: true, shadow: true,
@@ -1133,6 +1152,7 @@ export function createView(canvas) {
         const active = !model.isEndless && model.stageNum === st.num;
         const w = WORLDS[st.worldId] || WORLDS[0];
         const rank = ranks[st.num];
+        const bt = model.bestTimes?.[st.num];
         drawPill(ctx, sx, sy, cw, ch, {
           radius: 13,
           fill: active ? 'rgba(34, 200, 255, 0.24)' : (unlocked ? 'rgba(255,255,255,0.08)' : 'rgba(10,14,24,0.65)'),
@@ -1142,14 +1162,14 @@ export function createView(canvas) {
         drawText(ctx, st.name, sx + cw / 2, sy + ch * 0.34, cw - 8, 18, {
           font, maxSize: 12, minSize: 8, color: unlocked ? '#ffffff' : '#6c7c94',
         });
-        const subTxt = active ? '作战中' : (rank ? `评级 ${rank}` : (unlocked ? `+${st.rewardCoins}金` : '未解锁'));
+        const subTxt = active ? '作战中' : (rank ? (bt ? `${rank} · ${Math.round(bt)}s` : `评级 ${rank}`) : (unlocked ? `+${st.rewardCoins}金` : '未解锁'));
         drawText(ctx, subTxt, sx + cw / 2, sy + ch * 0.72, cw - 8, 15, {
           font, maxSize: 10, minSize: 8, color: active ? '#42f59b' : (rank ? '#ffe066' : (unlocked ? '#ffd166' : '#586880')),
         });
         if (unlocked) addHitbox(`camp_stage_${st.num}`, sx, sy, cw, ch, st.num);
       }
 
-      // Endless Survival wide golden card
+      // Endless Survival + Local Personal Records wide golden card
       const ey = contentTop + 3 * (ch + gy) + 4;
       const eh = Math.min(62, Math.max(48, my + mh - bottomAreaH - ey - 6));
       drawPill(ctx, mx + 12, ey, mw - 24, eh, {
@@ -1157,11 +1177,11 @@ export function createView(canvas) {
         fill: model.isEndless ? 'rgba(255, 168, 36, 0.30)' : 'rgba(255, 140, 32, 0.14)',
         stroke: '#ffae2b', lineWidth: 2, gloss: true,
       });
-      drawText(ctx, '无尽狂潮 · 无限割草模式', mx + mw / 2, ey + eh * 0.36, mw - 40, 20, {
+      drawText(ctx, `无尽狂潮 · 最高第 ${model.bestEndless || 0} 层`, mx + mw / 2, ey + eh * 0.34, mw - 40, 19, {
         font, maxSize: 14, minSize: 10, color: '#ffe598',
       });
-      drawText(ctx, `历史最高第 ${model.bestEndless || 0} 层 · 随时开冲`, mx + mw / 2, ey + eh * 0.72, mw - 40, 15, {
-        font, maxSize: 11, minSize: 9, color: '#ffffff',
+      drawText(ctx, `战绩榜 最高分 ${model.bestScore || 0} · 无伤 ${model.noHitClears || 0} · 极速 ${model.speedClears || 0}`, mx + mw / 2, ey + eh * 0.72, mw - 30, 15, {
+        font, maxSize: 10, minSize: 8, color: '#ffffff',
       });
       addHitbox('camp_endless', mx + 12, ey, mw - 24, eh);
     } else if (activeTab === 'upgrades') {
@@ -1293,13 +1313,20 @@ export function createView(canvas) {
     drawText(ctx, win ? `全图清场 · 评级 ${model.resultRank || 'S'}!` : '机甲过载 · 战败撤退', band.cx, cy + 42, cw - 28, 30, {
       font, maxSize: 21, minSize: 14, color: win ? '#ffe066' : '#ff6b78',
     });
-    drawText(ctx, `${model.stageName || ''} · 激活 ${model.synergyCount || 0} 羁绊`, band.cx, cy + 72, cw - 28, 18, {
-      font, maxSize: 13, minSize: 10, color: '#9ed8ff',
+    const tags = [];
+    if (model.resultNoHit) tags.push('无伤通关');
+    if (model.resultSpeedClear) tags.push('极速通关');
+    if (model.resultNewRecord) tags.push('新纪录!');
+    const subLine = tags.length > 0
+      ? `${model.stageName || ''} · ${tags.join(' / ')}`
+      : `${model.stageName || ''} · 激活 ${model.synergyCount || 0} 羁绊`;
+    drawText(ctx, subLine, band.cx, cy + 72, cw - 28, 18, {
+      font, maxSize: 13, minSize: 10, color: tags.length > 0 ? '#42f59b' : '#9ed8ff',
     });
 
     const stats = [
-      `击杀怪潮：${model.kills || 0}`,
-      `局内进化：LV.${model.level || 1}`,
+      `击杀怪潮：${model.kills || 0} · 耗时 ${model.resultTime || 0}s`,
+      `局内进化：LV.${model.level || 1} · 激活 ${model.synergyCount || 0} 羁绊`,
       `收获金币：+${model.runCoins || 0}`,
     ];
     stats.forEach((line, i) => {
