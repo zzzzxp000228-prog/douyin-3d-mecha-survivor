@@ -778,7 +778,7 @@ export function createView(canvas) {
     const synOffset = (Array.isArray(model.activeSynergies) && model.activeSynergies.length > 0 && !model.boss) ? 24 : 0;
     if (model.activeBuff) {
       const bf = model.activeBuff;
-      const fy = subY + (model.boss ? 78 : 38 + synOffset);
+      const fy = subY + (model.boss ? 88 : 38 + synOffset);
       const fw = Math.min(226, barW * 0.74);
       const fx = topBand.cx - fw / 2;
       drawPill(ctx, fx, fy, fw, 26, {
@@ -791,7 +791,7 @@ export function createView(canvas) {
         font, maxSize: 12, minSize: 9, color: '#ffffff',
       });
     } else if ((model.feverRatio || 0) > 0.01) {
-      const fy = subY + (model.boss ? 78 : 38 + synOffset);
+      const fy = subY + (model.boss ? 88 : 38 + synOffset);
       const fw = Math.min(220, barW * 0.72);
       const fx = topBand.cx - fw / 2;
       drawPill(ctx, fx, fy, fw, 26, {
@@ -804,7 +804,7 @@ export function createView(canvas) {
         font, maxSize: 12, minSize: 9, color: '#ffffff',
       });
     } else if ((model.combo || 0) >= 3) {
-      const cy = subY + (model.boss ? 80 : 40 + synOffset);
+      const cy = subY + (model.boss ? 88 : 40 + synOffset);
       const cw = 98;
       drawPill(ctx, barX, cy, cw, 28, {
         radius: 14, fill: '#ff7a18', lipColor: '#b83606', stroke: '#fff2b8', lineWidth: 1.8, gloss: true, shadow: true,
@@ -888,11 +888,11 @@ export function createView(canvas) {
       }
     }
 
-    // Subtle transient banner (Wave clear / Boss incoming / Multi-kill callout — cleanly below Combo/Fever strip!)
+    // Subtle transient banner (Wave clear / Boss incoming / Multi-kill callout — cleanly below Toughness/Synergy/Combo strip!)
     if (model.banner && model.banner.alpha > 0.02) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, model.banner.alpha);
-      const banY = safe.top + (model.boss ? 136 : 112);
+      const banY = safe.top + (model.boss ? 156 : 114 + synOffset);
       const banW = Math.min(250, barW);
       drawPill(ctx, topBand.cx - banW / 2, banY, banW, 34, {
         radius: 17, fill: 'rgba(14, 22, 40, 0.82)', stroke: model.banner.color || '#ffd166', lineWidth: 2,
@@ -1519,7 +1519,9 @@ export function createView(canvas) {
     drawPill(ctx, cx + 22 + halfW, by, halfW, 46, {
       radius: 23, fill: '#ff8a14', lipColor: '#c93c08', stroke: '#fff3c4', lineWidth: 2, gloss: true, shadow: true,
     });
-    const nextLbl = win ? (model.isEndless ? '冲下一层' : (model.stageNum < STAGES.length ? '下一关' : '无尽狂潮')) : '再来一局';
+    const nextLbl = model.isDaily
+      ? '再战今日'
+      : (win ? (model.isEndless ? '冲下一层' : (model.stageNum < STAGES.length ? '下一关' : '无尽狂潮')) : '再来一局');
     drawText(ctx, nextLbl, cx + 22 + halfW + halfW / 2, by + 23, halfW - 10, 20, { font, maxSize: 15, minSize: 11, color: '#ffffff' });
     addHitbox('result_next', cx + 22 + halfW, by, halfW, 46);
   }

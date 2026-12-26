@@ -517,7 +517,7 @@ export function createArenaStage(view) {
     bossBeamH.position.set(0, 0, length * 0.5);
     bossBeamH.scale.set(widthOuter, 1, length);
     bossBeamV.position.set(0, 0, length * 0.5);
-    bossBeamV.scale.set(widthOuter * 0.8, 1, length);
+    bossBeamV.scale.set(1, widthOuter * 0.8, length);
     bossBeamCore.position.set(0, 0.02, length * 0.5);
     bossBeamCore.scale.set(widthCore, 1, length);
     bossBeamMuzzle.scale.setScalar(telegraph ? 1.6 : 3.2);

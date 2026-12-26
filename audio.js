@@ -25,6 +25,7 @@ export function createAudio() {
   let bgmDucked = false;
   let bgmBuffer = null;
   let bgmLoading = null;
+  let bgmWebAudioFailed = false;
   let bgmSource = null;
   let bgmGain = null;
   let bgmFallbackEl = null;
@@ -78,21 +79,26 @@ export function createAudio() {
         return;
       } catch {}
     }
-    if (ac && !bgmBuffer && !bgmLoading && typeof fetch === 'function' && typeof ac.decodeAudioData === 'function') {
+    if (ac && !bgmWebAudioFailed && !bgmBuffer && !bgmLoading && typeof fetch === 'function' && typeof ac.decodeAudioData === 'function') {
       bgmLoading = fetch('assets/sfx/bgm_battle.mp3')
         .then((res) => (res && res.ok ? res.arrayBuffer() : null))
         .then((arr) => (arr ? ac.decodeAudioData(arr) : null))
         .then((buf) => {
           if (buf) {
             bgmBuffer = buf;
-            if (bgmWanted && unlocked && !paused) startBgmInternal();
+          } else {
+            bgmWebAudioFailed = true;
           }
+          if (bgmWanted && unlocked && !paused) startBgmInternal();
         })
-        .catch(() => {})
+        .catch(() => {
+          bgmWebAudioFailed = true;
+          if (bgmWanted && unlocked && !paused) startBgmInternal();
+        })
         .finally(() => { bgmLoading = null; });
       return;
     }
-    if (!ac && typeof Audio === 'function') {
+    if ((!ac || bgmWebAudioFailed) && typeof Audio === 'function') {
       try {
         if (!bgmFallbackEl) {
           bgmFallbackEl = new Audio('assets/sfx/bgm_battle.mp3');

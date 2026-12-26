@@ -382,7 +382,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     refreshHud({ immediate: true });
   }
 
-  function beginWave(idx) {
+  function beginWave(idx, skipBanner = false) {
     waveIdx = idx;
     waveQueue = [...(stageCfg.waves[idx] || [])];
     if (idx === 1) elitePending = 1;
@@ -403,22 +403,22 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
         const supPos = stage.resolveArenaPos(heroX >= 0 ? -10.5 : 10.5, heroZ >= 0 ? -5.8 : 5.8, 1.0);
         stage.spawnSupplyPod(new Vector3(supPos.x, 0.55, supPos.z));
       }
-      showBanner('黄金财宝虫 + 天降空投补给!', '#ffd166', 2.2);
+      if (!skipBanner) showBanner('黄金财宝虫 + 天降空投补给!', '#ffd166', 2.2);
     } else if (idx === 2) {
       // Wave 3: Random Arena Mutator Event for thrilling run variety!
       const events = ['barrels', 'treasures', 'jump_mania'];
       mutatorEvent = events[(stageCfg.num + Math.floor(Math.random() * 3)) % events.length];
       if (mutatorEvent === 'barrels') {
         for (const sp of BARREL_LAYOUTS[0]) stage.addBarrel(sp, true);
-        showBanner('★ 奇遇：油桶风暴 · 全图链爆! ★', '#ff8824', 2.3);
+        if (!skipBanner) showBanner('★ 奇遇：油桶风暴 · 全图链爆! ★', '#ff8824', 2.3);
       } else if (mutatorEvent === 'treasures') {
         for (let k = 0; k < 3; k++) spawnEnemy('treasure', false);
-        showBanner('★ 奇遇：财宝虫大暴走 ×3! ★', '#ffd166', 2.3);
+        if (!skipBanner) showBanner('★ 奇遇：财宝虫大暴走 ×3! ★', '#ffd166', 2.3);
       } else {
         jumpPadCds = [0, 0, 0, 0];
-        showBanner('★ 奇遇：弹射狂欢 · 飞砸双倍金! ★', '#38f6ff', 2.3);
+        if (!skipBanner) showBanner('★ 奇遇：弹射狂欢 · 飞砸双倍金! ★', '#38f6ff', 2.3);
       }
-    } else {
+    } else if (!skipBanner) {
       showBanner(
         isDaily && idx === 0 ? `★ 每日词缀：${dailyMutator.name} ★` : `${stageCfg.name} · 第 ${idx + 1}/${stageCfg.waves.length} 波`,
         isDaily && idx === 0 ? dailyMutator.color : '#42f5ff',
@@ -914,7 +914,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
         heroHp = Math.min(heroMaxHp, heroHp + 20);
         showBanner('稳健前行 · 恢复 +20 生命', '#42f58d', 1.6);
       }
-      beginWave(waveIdx + 1);
+      beginWave(waveIdx + 1, true);
       refreshHud({ immediate: true });
       return;
     }
@@ -1634,7 +1634,8 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       }
     } else if (entities.every((e) => e.dead || e.role === 'treasure')) {
       if (waveIdx + 1 < stageCfg.waves.length) {
-        if (waveIdx === 0 && !pactOffered && overlay === null) {
+        const pactWaveIdx = stageCfg.waves.length >= 3 ? 1 : 0;
+        if (waveIdx === pactWaveIdx && !pactOffered && overlay === null && runElapsed >= 5.0) {
           pactOffered = true;
           overlay = 'pact';
           overlayDownId = null;
