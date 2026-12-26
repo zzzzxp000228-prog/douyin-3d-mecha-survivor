@@ -140,7 +140,6 @@ export function createArenaStage(view) {
     slash:     loadTex('assets/vfx/vfx_slash_arc.png'),
     muzzle:    loadTex('assets/vfx/vfx_muzzle_star.png'),
     scorch:    loadTex('assets/vfx/vfx_scorch_crater.png'),
-    medallion: loadTex('assets/vfx/vfx_magic_circle.png'),
     beam:      loadTex('assets/vfx/vfx_beam_streak.png'),
     spark:     loadTex('assets/vfx/vfx_spark_streak.png'),
     smoke:     loadTex('assets/vfx/vfx_smoke_puff.png'),
@@ -150,6 +149,17 @@ export function createArenaStage(view) {
   };
   const templeStoneTex = loadTex('assets/models/tex_temple_stone.jpg', true, 2, 1);
   const curbStoneTex = loadTex('assets/models/tex_temple_stone.jpg', true, 12, 1);
+  // Grounded soft contact shadow material (prevents any floating-sticker look under characters/props!)
+  const contactShadowMat = new MeshBasicMaterial({
+    map: vfxTex.glow, color: 0x0a0d16, transparent: true, opacity: 0.48, depthWrite: false,
+  });
+  function addContactShadow(parent, rx = 0.85, rz = rx, y = 0.024) {
+    const sh = new Mesh(geoQuadFlat, contactShadowMat);
+    sh.position.y = y;
+    sh.scale.set(rx, 1, rz);
+    parent.add(sh);
+    return sh;
+  }
 
   // Shared lightweight geometries
   const geoQuadFlat = new PlaneGeometry(2, 2);
@@ -183,6 +193,35 @@ export function createArenaStage(view) {
   const geoMagmaCol = new CylinderGeometry(0.68, 1.08, 8.6, 8, 1, true);
   const geoTrailCone = new ConeGeometry(0.12, 1.10, 6);
   geoTrailCone.rotateX(Math.PI / 2);
+  // v12 Commercial Stylized 3D Volumetric VFX Geometries (3D comic clouds, 3D crescent slash blade, 3D spark shards)
+  const geoComicPuff = new SphereGeometry(0.52, 12, 9);
+  const geoSparkShard = new OctahedronGeometry(0.13, 0);
+  geoSparkShard.scale(0.55, 0.55, 2.4);
+  // True 3D Curved Tapered Crescent Slash Ribbon (replaces flat 2D slash sticker!)
+  function createCrescentSlashGeo(innerR = 1.95, outerR = 3.15, arcSpan = Math.PI * 0.88, segs = 22) {
+    const pos = [];
+    const idx = [];
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const a = -arcSpan * 0.5 + u * arcSpan;
+      const taper = Math.sin(u * Math.PI);
+      const rIn = innerR + (outerR - innerR) * (1 - taper) * 0.52;
+      const rOut = outerR - (outerR - innerR) * (1 - taper) * 0.12;
+      const yLift = taper * 0.24;
+      pos.push(Math.cos(a) * rIn, -yLift * 0.35, Math.sin(a) * rIn);
+      pos.push(Math.cos(a) * rOut, yLift, Math.sin(a) * rOut);
+      if (i < segs) {
+        const b = i * 2;
+        idx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    return g;
+  }
+  const geoSlashArc3D = createCrescentSlashGeo(1.95, 3.22, Math.PI * 0.88, 22);
 
   // Box-project UVs for procedural GLTF stone props & sculpted 3D dais surfaces!
   function ensureBoxUV(geo, scale = 0.42, force = false) {
@@ -207,10 +246,12 @@ export function createArenaStage(view) {
       if (!o.isMesh || !o.material) return;
       const mn = (o.material.name || '').toLowerCase();
       if (mn.includes('stone')) {
-        ensureBoxUV(o.geometry, 0.42);
-        o.material.map = templeStoneTex;
-        o.material.color.setHex(mn.includes('dk') ? 0xd0b088 : 0xf4e0be);
-        o.material.roughness = 0.78;
+        // Preserve v12 Cycles-baked hand-painted tex_env_props.jpg when already present!
+        if (!o.material.map) {
+          ensureBoxUV(o.geometry, 0.42);
+          o.material.map = templeStoneTex;
+        }
+        o.material.roughness = 0.80;
         o.material.needsUpdate = true;
       }
     });
@@ -219,32 +260,32 @@ export function createArenaStage(view) {
   // -------------------- Sun-Drenched Floating Island Diorama --------------------
   let activeWorld = WORLDS[0];
 
-  // 1. Main Courtyard Sandstone Floor (low-saturation tactile PBR ashlar stone + normal + roughness!)
+  // 1. Main Courtyard Sandstone Floor (v12 1024x1024 monumental low-contrast hand-painted flagstones!)
   const floorMat = new MeshStandardMaterial({
-    color: 0xe6ddd0,
-    metalness: 0.05,
-    roughness: 0.88,
-    envMapIntensity: 0.34,
+    color: 0xeae2d6,
+    metalness: 0.04,
+    roughness: 0.86,
+    envMapIntensity: 0.30,
   });
   const floorMesh = new Mesh(new BoxGeometry(37.6, 0.9, 37.6), floorMat);
   floorMesh.position.set(0, -0.45, 0);
   floorMesh.receiveShadow = true;
   islandGroup.add(floorMesh);
 
-  const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 7, 7);
+  const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 4.5, 4.5);
   floorMat.map = floorTex;
   const floorNorm = texLoader.load('assets/models/tex_stone_normal.jpg', (ntex) => {
     ntex.wrapS = RepeatWrapping;
     ntex.wrapT = RepeatWrapping;
-    ntex.repeat.set(7, 7);
+    ntex.repeat.set(4.5, 4.5);
     floorMat.normalMap = ntex;
-    floorMat.normalScale.set(1.18, 1.18);
+    floorMat.normalScale.set(0.72, 0.72);
     floorMat.needsUpdate = true;
   }, undefined, () => {});
   const floorRough = texLoader.load('assets/models/tex_stone_roughness.jpg', (rtex) => {
     rtex.wrapS = RepeatWrapping;
     rtex.wrapT = RepeatWrapping;
-    rtex.repeat.set(7, 7);
+    rtex.repeat.set(4.5, 4.5);
     floorMat.roughnessMap = rtex;
     floorMat.needsUpdate = true;
   }, undefined, () => {});
@@ -828,6 +869,7 @@ export function createArenaStage(view) {
         const wm = cloneWithUniqueMaterials(byName.Prop_Wall, true, true);
         tintTempleStone(wm);
         wm.position.set(w.x, 0, w.z);
+        addContactShadow(wm, 1.48, 0.88, 0.026);
         propsGroup.add(wm);
       }
     }
@@ -973,38 +1015,40 @@ export function createArenaStage(view) {
     barrels.length = 0;
   }
 
+  // v12 Stylized 3D Volumetric Comic Cloud Explosion (lit 3D sphere cluster — zero flat 2D smoke sprites!)
   function spawnComicExplosion(x, y, z, scale = 1.0, primaryHex = 0xff7a1a) {
-    // 1. Instant bright additive bloom flash at explosion core
-    const gMat = new SpriteMaterial({ map: vfxTex.glow, color: 0xfff0a8, transparent: true, opacity: 0.96, blending: AdditiveBlending, depthWrite: false });
+    // 1. Tight additive core flash (kept compact so it never washes out silhouettes!)
+    const gMat = new SpriteMaterial({ map: vfxTex.glow, color: 0xffe898, transparent: true, opacity: 0.78, blending: AdditiveBlending, depthWrite: false });
     const gSp = new Sprite(gMat);
-    gSp.position.set(x, y + 0.3, z);
-    gSp.scale.setScalar(3.6 * scale);
+    gSp.position.set(x, y + 0.25, z);
+    gSp.scale.setScalar(2.1 * scale);
     vfxGroup.add(gSp);
-    fxList.push({ type: 'flash', mesh: gSp, mat: gMat, life: 0.24, maxLife: 0.24, baseScale: 3.6 * scale });
+    fxList.push({ type: 'flash', mesh: gSp, mat: gMat, life: 0.18, maxLife: 0.18, baseScale: 2.1 * scale });
 
-    // 2. Layered stylized comic explosion clouds (warm fire core -> golden puff -> soft smoke)
-    const cloudCols = [primaryHex, 0xffb838, 0xffe69a, 0x72645a, 0xff6218];
-    const count = Math.max(3, Math.round(5 * scale));
+    // 2. 6-8 true 3D lit comic cloud spheres (warm glowing orange core -> golden mid -> warm ivory-gray smoke)
+    const cloudCols = [primaryHex, 0xffaa2b, 0xffd278, 0xd8cec2, 0xb8ada2, 0xff6a18, 0xe2d8cc, 0x9c9288];
+    const count = Math.min(8, Math.max(5, Math.round(6 * scale)));
     for (let i = 0; i < count; i++) {
-      const a = (i / count) * Math.PI * 2 + Math.random() * 0.5;
-      const rad = (0.3 + Math.random() * 0.65) * scale;
+      const a = (i / count) * Math.PI * 2 + Math.random() * 0.45;
+      const rad = (0.22 + Math.random() * 0.52) * scale;
       const isHot = i < 3;
-      const sMat = new SpriteMaterial({
-        map: vfxTex.smoke,
+      const cMat = new MeshStandardMaterial({
         color: cloudCols[i % cloudCols.length],
+        emissive: isHot ? primaryHex : 0x261e1a,
+        emissiveIntensity: isHot ? 0.65 : 0.08,
+        roughness: 0.88,
+        metalness: 0.0,
         transparent: true,
-        opacity: isHot ? 0.92 : 0.72,
-        blending: isHot ? AdditiveBlending : NormalBlending,
-        depthWrite: false,
+        opacity: 0.94,
       });
-      const sp = new Sprite(sMat);
-      sp.position.set(x + Math.cos(a) * rad, y + 0.25 + Math.random() * 0.55, z + Math.sin(a) * rad);
-      const s0 = (0.85 + Math.random() * 0.55) * scale;
-      sp.scale.setScalar(s0);
-      vfxGroup.add(sp);
+      const puff = new Mesh(geoComicPuff, cMat);
+      puff.position.set(x + Math.cos(a) * rad, y + 0.22 + Math.random() * 0.45, z + Math.sin(a) * rad);
+      const s0 = (0.45 + Math.random() * 0.35) * scale;
+      puff.scale.setScalar(s0);
+      vfxGroup.add(puff);
       fxList.push({
-        type: 'cloud', mesh: sp, mat: sMat, life: 0.42 + Math.random() * 0.22, maxLife: 0.60,
-        vx: Math.cos(a) * 2.4 * scale, vy: 1.8 + Math.random() * 1.6, vz: Math.sin(a) * 2.4 * scale, s0, s1: s0 * 2.25,
+        type: 'cloud3d', mesh: puff, mat: cMat, life: 0.38 + Math.random() * 0.22, maxLife: 0.56,
+        vx: Math.cos(a) * 2.2 * scale, vy: 1.9 + Math.random() * 1.5, vz: Math.sin(a) * 2.2 * scale, s0, s1: s0 * 1.85,
       });
     }
   }
@@ -1073,29 +1117,30 @@ export function createArenaStage(view) {
   heroDome.position.y = 0.04;
   heroDome.scale.setScalar(1.48);
   heroDome.visible = false;
+  addContactShadow(heroGroup, 0.92, 0.92, 0.025);
   heroGroup.add(heroRing, heroSoftGlow, heroDome);
 
   // Twin Glowing Jetpack Thruster Exhaust Cones + Soft Additive Thruster Blooms
   const thrusterMat = new MeshBasicMaterial({ color: 0x22eeff, transparent: true, opacity: 0.88, blending: AdditiveBlending, depthWrite: false });
-  const thrusterGeo = new ConeGeometry(0.082, 0.48, 7);
+  const thrusterGeo = new ConeGeometry(0.075, 0.44, 7);
   thrusterGeo.rotateX(Math.PI);
   const thrusterPivot = new Group();
-  const thrustL = new Mesh(thrusterGeo, thrusterMat); thrustL.position.set(-0.21, 0.68, 0.48); thrustL.rotation.x = 0.48;
-  const thrustR = new Mesh(thrusterGeo, thrusterMat); thrustR.position.set(0.21, 0.68, 0.48); thrustR.rotation.x = 0.48;
-  const thrustGlowMat = new SpriteMaterial({ map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.58, blending: AdditiveBlending, depthWrite: false });
-  const thrustGlow = new Sprite(thrustGlowMat); thrustGlow.position.set(0, 0.62, 0.56); thrustGlow.scale.setScalar(0.95);
+  const thrustL = new Mesh(thrusterGeo, thrusterMat); thrustL.position.set(-0.18, -0.30, 0.20); thrustL.rotation.x = 0.38;
+  const thrustR = new Mesh(thrusterGeo, thrusterMat); thrustR.position.set( 0.18, -0.30, 0.20); thrustR.rotation.x = 0.38;
+  const thrustGlowMat = new SpriteMaterial({ map: vfxTex.glow, color: 0x22eeff, transparent: true, opacity: 0.48, blending: AdditiveBlending, depthWrite: false });
+  const thrustGlow = new Sprite(thrustGlowMat); thrustGlow.position.set(0, -0.32, 0.24); thrustGlow.scale.setScalar(0.82);
   thrusterPivot.add(thrustL, thrustR, thrustGlow);
 
-  // Sweeping Tapered Curved Blade-Slash Swooshes for Orbiting Sawblades (replaces flat yellow donut!)
+  // v12 True 3D Curved Tapered Crescent Blade-Slash Meshes for Orbiting Sawblades (zero 2D stickers!)
   const sawArcGroup = new Group();
   sawArcGroup.visible = false;
   const sawOrbitMat = new MeshBasicMaterial({
-    map: vfxTex.slash, color: 0xffbe2b, transparent: true, opacity: 0.88, blending: AdditiveBlending, depthWrite: false,
+    color: 0xffbe2b, transparent: true, opacity: 0.62, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
   });
-  const sawArc1 = new Mesh(geoQuadFlat, sawOrbitMat); sawArc1.scale.setScalar(3.25);
-  const sawArc2 = new Mesh(geoQuadFlat, sawOrbitMat); sawArc2.scale.setScalar(3.15); sawArc2.rotation.y = Math.PI;
+  const sawArc1 = new Mesh(geoSlashArc3D, sawOrbitMat); sawArc1.rotation.z = 0.12;
+  const sawArc2 = new Mesh(geoSlashArc3D, sawOrbitMat); sawArc2.rotation.y = Math.PI; sawArc2.rotation.z = -0.12;
   sawArcGroup.add(sawArc1, sawArc2);
-  sawArcGroup.position.y = 0.72;
+  sawArcGroup.position.y = 0.78;
   weaponFxGroup.add(sawArcGroup);
 
   const muzzleLight = new PointLight(0x28e8ff, 0, 7.5, 1.6);
@@ -1116,7 +1161,13 @@ export function createArenaStage(view) {
 
   let heroLoaded = false;
   let heroRoot = null;
-  let heroParts = { base: null, torso: null, armL: null, armR: null, pod: null };
+  let heroParts = {
+    pelvis: null, thighL: null, thighR: null, shinL: null, shinR: null,
+    torso: null, head: null, armL: null, armR: null, forearmL: null, forearmR: null, pod: null,
+  };
+  let heroRunPhase = 0;
+  let prevHeroJumpY = 0;
+  let heroLandSlamT = 0;
   let activeSkinId = 'vanguard';
   let heroX = 0;
   let heroZ = 4.6;
@@ -1172,22 +1223,28 @@ export function createArenaStage(view) {
   loadModel('hero_mecha').then((tpl) => {
     if (heroLoaded) return;
     heroLoaded = true;
-    const m = cloneWithUniqueMaterials(tpl, true, false, { color: 0x48e8ff, power: 2.35, strength: 0.72 });
+    const m = cloneWithUniqueMaterials(tpl, true, false, { color: 0x48e8ff, power: 2.8, strength: 0.44 });
     m.traverse((o) => {
-      if (o.name === 'Part_Base') heroParts.base = o;
+      if (o.name === 'Part_Pelvis' || o.name === 'Part_Base') heroParts.pelvis = o;
+      else if (o.name === 'Part_Thigh_L') heroParts.thighL = o;
+      else if (o.name === 'Part_Thigh_R') heroParts.thighR = o;
+      else if (o.name === 'Part_Shin_L') heroParts.shinL = o;
+      else if (o.name === 'Part_Shin_R') heroParts.shinR = o;
       else if (o.name === 'Part_Torso') heroParts.torso = o;
+      else if (o.name === 'Part_Head') heroParts.head = o;
       else if (o.name === 'Part_Arm_L') heroParts.armL = o;
       else if (o.name === 'Part_Arm_R') heroParts.armR = o;
+      else if (o.name === 'Part_Forearm_L') heroParts.forearmL = o;
+      else if (o.name === 'Part_Forearm_R') heroParts.forearmR = o;
       else if (o.name === 'Part_BackPod') heroParts.pod = o;
     });
-    const upperPivot = new Group();
-    upperPivot.name = 'UpperAimPivot';
-    for (const k of ['torso', 'armL', 'armR', 'pod']) {
-      if (heroParts[k]) upperPivot.add(heroParts[k]);
-    }
-    upperPivot.add(thrusterPivot);
-    m.add(upperPivot);
-    heroParts.upperPivot = upperPivot;
+    if (heroParts.pelvis) heroParts.pelvisRestY = heroParts.pelvis.position.y;
+    if (heroParts.torso) heroParts.torsoRestY = heroParts.torso.position.y;
+    if (heroParts.forearmL) heroParts.forearmLRestZ = heroParts.forearmL.position.z;
+    if (heroParts.forearmR) heroParts.forearmRRestZ = heroParts.forearmR.position.z;
+    if (heroParts.pod) heroParts.pod.add(thrusterPivot);
+    else if (heroParts.torso) heroParts.torso.add(thrusterPivot);
+    else m.add(thrusterPivot);
     heroTiltPivot.add(m);
     heroRoot = m;
     applyHeroSkin(activeSkinId);
@@ -1268,31 +1325,44 @@ export function createArenaStage(view) {
     return n;
   }
 
-  // Sleek Tapered Horizontal Speed-Ribbon Dash Trail (replaces clunky cyan cylinder!)
+  // v12 True 3D Semi-Transparent Mecha Silhouette Dash Afterimage + Sharp 3D Speed Cone (zero flat ground strip!)
   function spawnDashAfterimage() {
     const sk = MECH_SKINS.find((s) => s.id === activeSkinId) || MECH_SKINS[0];
     const col = heroFeverFlag ? 0xffd138 : sk.glow;
     const spd = Math.hypot(heroVx, heroVz);
     const dirX = spd > 0.2 ? heroVx / spd : -Math.sin(heroDisplayAimYaw);
     const dirZ = spd > 0.2 ? heroVz / spd : -Math.cos(heroDisplayAimYaw);
-    const mat = new MeshBasicMaterial({
-      map: vfxTex.dash, color: col, transparent: true, opacity: 0.85, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
-    });
-    const ribbon = new Mesh(geoUnitPlane, mat);
-    ribbon.rotation.x = -Math.PI / 2;
-    ribbon.rotation.z = -Math.atan2(dirX, dirZ);
-    ribbon.scale.set(1.25, 2.6, 1);
-    ribbon.position.set(heroX - dirX * 0.9, 0.55, heroZ - dirZ * 0.9);
-    vfxGroup.add(ribbon);
-    fxList.push({ type: 'ribbon', mesh: ribbon, mat, life: 0.26, maxLife: 0.26 });
 
-    // Soft additive core bloom trail behind hero
-    const gMat = new SpriteMaterial({ map: vfxTex.glow, color: col, transparent: true, opacity: 0.62, blending: AdditiveBlending, depthWrite: false });
-    const gSp = new Sprite(gMat);
-    gSp.position.set(heroX, 0.72, heroZ);
-    gSp.scale.setScalar(1.45);
-    vfxGroup.add(gSp);
-    fxList.push({ type: 'flash', mesh: gSp, mat: gMat, life: 0.22, maxLife: 0.22, baseScale: 1.45 });
+    if (heroRoot) {
+      const ghostMat = new MeshBasicMaterial({
+        color: col, transparent: true, opacity: 0.42, blending: AdditiveBlending, depthWrite: false,
+      });
+      const ghost = heroRoot.clone(true);
+      ghost.traverse((o) => {
+        if (o.isMesh) {
+          o.material = ghostMat;
+          o.castShadow = false;
+          o.receiveShadow = false;
+        } else if (o.isSprite) {
+          o.visible = false;
+        }
+      });
+      ghost.position.set(heroX, heroTiltPivot.position.y, heroZ);
+      ghost.scale.copy(heroTiltPivot.scale);
+      ghost.rotation.copy(heroTiltPivot.rotation);
+      vfxGroup.add(ghost);
+      fxList.push({ type: 'ribbon', mesh: ghost, mat: ghostMat, life: 0.24, maxLife: 0.24 });
+    }
+    // Sleek 3D speed cone behind dash
+    const coneMat = new MeshBasicMaterial({
+      color: col, transparent: true, opacity: 0.56, blending: AdditiveBlending, depthWrite: false,
+    });
+    const cone = new Mesh(geoTrailCone, coneMat);
+    cone.position.set(heroX - dirX * 0.72, 0.85, heroZ - dirZ * 0.72);
+    cone.rotation.y = Math.atan2(-dirX, -dirZ);
+    cone.scale.set(2.4, 2.4, 2.2);
+    vfxGroup.add(cone);
+    fxList.push({ type: 'ribbon', mesh: cone, mat: coneMat, life: 0.20, maxLife: 0.20 });
   }
 
   // Crisp 4-Point Anisotropic Starburst Muzzle Flash (NO octahedron cube!)
@@ -1306,24 +1376,24 @@ export function createArenaStage(view) {
     const mz = heroZ + fwdZ * 0.96 + sideZ;
 
     const sMat = new SpriteMaterial({
-      map: vfxTex.muzzle, color: elemHex, transparent: true, opacity: 0.98, blending: AdditiveBlending, depthWrite: false,
+      map: vfxTex.muzzle, color: elemHex, transparent: true, opacity: 0.92, blending: AdditiveBlending, depthWrite: false,
       rotation: Math.random() * Math.PI,
     });
     const star = new Sprite(sMat);
     star.position.set(mx, 0.92, mz);
-    star.scale.setScalar(1.18 * power);
+    star.scale.setScalar(0.92 * power);
     vfxGroup.add(star);
-    fxList.push({ type: 'flash', mesh: star, mat: sMat, life: 0.095, maxLife: 0.095, baseScale: 1.18 * power });
+    fxList.push({ type: 'flash', mesh: star, mat: sMat, life: 0.085, maxLife: 0.085, baseScale: 0.92 * power });
   }
 
-  // Soft Cel-Shaded Cartoon Dust Puff at Hero Boots (NO solid sphere!)
+  // Stylized Tiny 3D Comic Dust Puff at Hero Boots (clean lit 3D sphere!)
   function spawnDustPuff(x, z) {
-    const mat = new SpriteMaterial({ map: vfxTex.smoke, color: 0xf7e6c4, transparent: true, opacity: 0.56, depthWrite: false });
-    const sp = new Sprite(mat);
-    sp.position.set(x + (Math.random() - 0.5) * 0.35, 0.22, z + (Math.random() - 0.5) * 0.35);
-    sp.scale.setScalar(0.45);
+    const mat = new MeshStandardMaterial({ color: 0xe6d8c0, roughness: 0.95, metalness: 0.0, transparent: true, opacity: 0.68 });
+    const sp = new Mesh(geoComicPuff, mat);
+    sp.position.set(x + (Math.random() - 0.5) * 0.34, 0.14, z + (Math.random() - 0.5) * 0.34);
+    sp.scale.setScalar(0.24);
     vfxGroup.add(sp);
-    fxList.push({ type: 'cloud', mesh: sp, mat, life: 0.36, maxLife: 0.36, vx: 0, vy: 0.9, vz: 0, s0: 0.42, s1: 0.98 });
+    fxList.push({ type: 'cloud3d', mesh: sp, mat, life: 0.32, maxLife: 0.32, vx: 0, vy: 0.75, vz: 0, s0: 0.22, s1: 0.52 });
   }
 
   function triggerHeroShot(elemHex = 0x22e5ff, power = 1.0) {
@@ -1559,23 +1629,22 @@ export function createArenaStage(view) {
     }
   }
 
-  // Razor-Sharp Velocity-Stretched Glowing Spark Needles (replaces Minecraft cubes!)
+  // v12 Crisp 3D Elongated Spark Shards (solid 3D faceted needles — zero flat planes!)
   function spawnDebrisBurst(pos, hex, count = 8, speed = 6.5, scale = 0.85, life = 0.36) {
     const n = Math.min(12, count);
     for (let i = 0; i < n; i++) {
       const mat = new MeshBasicMaterial({
-        map: vfxTex.spark, color: i % 3 === 0 ? 0xffffff : hex, transparent: true, opacity: 0.95, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+        color: i % 3 === 0 ? 0xfff6d6 : hex, transparent: true, opacity: 0.95,
       });
-      const m = new Mesh(geoUnitPlane, mat);
+      const m = new Mesh(geoSparkShard, mat);
       m.position.copy(pos);
       const ang = Math.random() * Math.PI * 2;
       const sp = speed * (0.45 + Math.random() * 0.75);
       const vx = Math.cos(ang) * sp;
-      const vy = 2.6 + Math.random() * 3.8;
+      const vy = 2.8 + Math.random() * 3.8;
       const vz = Math.sin(ang) * sp;
-      m.scale.set(0.32 * scale, 0.85 * scale, 1);
-      m.rotation.x = -Math.PI / 2;
-      m.rotation.z = -Math.atan2(vx, vz);
+      m.scale.setScalar(0.75 * scale);
+      m.rotation.set(-0.35, Math.atan2(vx, vz), 0);
       vfxGroup.add(m);
       fxList.push({
         type: 'spark', mesh: m, mat, life: life * (0.72 + Math.random() * 0.45), maxLife: life,
@@ -1664,16 +1733,17 @@ export function createArenaStage(view) {
   }
 
   function spawnImpactSpark(pos, hex = 0xffe066, big = false) {
-    const sMat = new SpriteMaterial({
-      map: vfxTex.muzzle, color: hex, transparent: true, opacity: 0.96, blending: AdditiveBlending, depthWrite: false, rotation: Math.random() * Math.PI,
+    // Tight crisp 3D torus pop + flying 3D spark shards (never muddies enemy silhouette with big white bloom!)
+    const ringMat = new MeshBasicMaterial({
+      color: hex, transparent: true, opacity: 0.88, blending: AdditiveBlending, depthWrite: false,
     });
-    const sp = new Sprite(sMat);
-    sp.position.copy(pos);
-    sp.scale.setScalar(big ? 1.85 : 1.05);
-    vfxGroup.add(sp);
-    fxList.push({ type: 'flash', mesh: sp, mat: sMat, life: big ? 0.16 : 0.11, maxLife: big ? 0.16 : 0.11, baseScale: big ? 1.85 : 1.05 });
-    spawnShockRing(new Vector3(pos.x, Math.max(0.25, pos.y), pos.z), hex, big ? 1.8 : 1.0, big ? 0.22 : 0.14);
-    spawnDebrisBurst(pos, hex, big ? 6 : 3, big ? 7.2 : 4.5, big ? 0.85 : 0.52, big ? 0.30 : 0.18);
+    const ring = new Mesh(geoTorusRing, ringMat);
+    ring.position.set(pos.x, Math.max(0.28, pos.y), pos.z);
+    ring.rotation.set(Math.random() * 0.5, Math.random() * Math.PI, Math.random() * 0.5);
+    ring.scale.setScalar(0.22);
+    vfxGroup.add(ring);
+    fxList.push({ type: 'ring', mesh: ring, mat: ringMat, life: big ? 0.18 : 0.12, maxLife: big ? 0.18 : 0.12, maxScale: big ? 1.35 : 0.72 });
+    spawnDebrisBurst(pos, hex, big ? 7 : 4, big ? 7.6 : 5.2, big ? 0.85 : 0.55, big ? 0.28 : 0.18);
   }
 
   function spawnEnemyOrb(fromPos, dirX, dirZ, speed, dmg, color = 0xff3b52) {
@@ -1881,16 +1951,16 @@ export function createArenaStage(view) {
     entity.weakCore = null;
     entity.hitFlash = 0;
     entity.squash = 0;
+    entity.hitTiltX = 0;
+    entity.hitTiltZ = 0;
     entity.atkAnim = 0;
+    entity.gaitPhase = (entity.seed || 0) * 6.28;
     entity.displayYaw = entity.yaw || 0;
 
-    if (entity.hover > 0) {
-      const shMat = new MeshBasicMaterial({ map: vfxTex.glow, color: 0x120e0a, transparent: true, opacity: 0.36, depthWrite: false });
-      const sh = new Mesh(geoQuadFlat, shMat);
-      sh.position.y = -entity.hover + 0.03;
-      sh.scale.setScalar((entity.radius || 0.58) * 1.15);
-      holder.add(sh);
-    }
+    // Grounded Contact Shadow under EVERY enemy & Boss (eliminates floating-sticker look!)
+    const shRad = (entity.radius || 0.62) * (entity.isBoss ? 1.45 : 1.25);
+    const cSh = addContactShadow(holder, shRad, shRad, -(entity.hover || 0) + 0.025);
+    entity.contactShadow = cSh;
     if ((entity.maxShield || 0) > 0 && !entity.shieldBroken) {
       const auraMat = new MeshBasicMaterial({
         color: 0x32ecff, transparent: true, opacity: 0.22, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
@@ -1925,12 +1995,16 @@ export function createArenaStage(view) {
         ? (bossTheme?.glow || 0xff9828)
         : (entity.isElite ? 0xd946ff : (entity.role === 'treasure' ? 0xffe066 : 0xff6248));
       const root = cloneWithUniqueMaterials(tpl, true, false, {
-        color: rimCol, power: 2.6, strength: entity.isBoss ? 0.56 : 0.48,
+        color: rimCol, power: 2.9, strength: entity.isBoss ? 0.40 : 0.34,
       });
       root.scale.setScalar(scale);
       root.traverse((o) => {
         const nm = o.name || '';
-        if (nm.startsWith('Part_')) entity.parts[nm] = o;
+        if (nm.startsWith('Part_')) {
+          entity.parts[nm] = o;
+          o.userData.restY = o.position.y;
+          o.userData.restZ = o.position.z;
+        }
         if (nm.startsWith('Shield_')) entity.shields.push(o);
         if (nm === 'WeakCore_Main') entity.weakCore = o;
         if (entity.role === 'treasure' && o.isMesh && o.material) {
@@ -1969,7 +2043,15 @@ export function createArenaStage(view) {
 
   function flashEnemyHit(entity, knockX = 0, knockZ = 0, frozen = false) {
     entity.hitFlash = 0.08;
-    entity.squash = 0.26;
+    entity.squash = 0.10;
+    // Directional crisp hit-recoil tilt (replaces cartoonish whole-body rubber squash!)
+    const knMag = Math.hypot(knockX, knockZ);
+    if (knMag > 0.01) {
+      entity.hitTiltX = Math.max(-0.34, Math.min(0.34, (knockZ / knMag) * (entity.isBoss ? 0.14 : 0.30)));
+      entity.hitTiltZ = Math.max(-0.34, Math.min(0.34, -(knockX / knMag) * (entity.isBoss ? 0.14 : 0.30)));
+    } else {
+      entity.hitTiltX = entity.isBoss ? 0.08 : 0.22;
+    }
     if (knockX || knockZ) {
       const res = resolveArenaPos(entity.x + knockX, entity.z + knockZ, entity.radius || 0.55);
       entity.x = res.x; entity.z = res.z;
@@ -2060,30 +2142,89 @@ export function createArenaStage(view) {
     if (hitStopTimer > 0) { hitStopTimer -= rawDt; dt = rawDt * 0.12; }
     else if (slowMoTimer > 0) { slowMoTimer -= rawDt; dt = rawDt * 0.35; }
 
-    // 1. Hero Dual-Axis Hover Motion
+    // 1. Hero Multi-Joint Articulated Bipedal Motion (Run / Dash Lean / Split Aim / Alternating Recoil / Jump-Pad Flip & Single-Knee Slam!)
     const hSpd = Math.hypot(heroVx, heroVz);
     heroGroup.position.set(heroX, 0, heroZ);
     heroDisplayAimYaw = lerpAngle(heroDisplayAimYaw, heroAimYaw, Math.min(1, rawDt * 16));
     if (hSpd > 0.35) {
-      heroMoveYaw = lerpAngle(heroMoveYaw, Math.atan2(-heroVx, -heroVz), Math.min(1, rawDt * 12));
+      heroMoveYaw = lerpAngle(heroMoveYaw, Math.atan2(-heroVx, -heroVz), Math.min(1, rawDt * 13));
+      heroRunPhase += dt * (4.8 + hSpd * 0.92);
     } else {
       heroMoveYaw = lerpAngle(heroMoveYaw, heroDisplayAimYaw, Math.min(1, rawDt * 6));
     }
+    if (prevHeroJumpY > 0.18 && heroJumpY <= 0.05) heroLandSlamT = 0.30;
+    prevHeroJumpY = heroJumpY;
+    if (heroLandSlamT > 0) heroLandSlamT = Math.max(0, heroLandSlamT - rawDt);
 
-    heroSquash *= Math.max(0, 1 - rawDt * 11);
+    heroSquash *= Math.max(0, 1 - rawDt * 12);
     const targetHeroScale = heroGiantFlag ? 1.72 : 1.0;
     heroCurrentScale += (targetHeroScale - heroCurrentScale) * Math.min(1, rawDt * 9);
-    const hoverBob = heroJumpY > 0.05 ? 0 : Math.sin(t * (hSpd > 0.5 ? 11.5 : 4.2)) * (hSpd > 0.5 ? 0.08 : 0.045);
-    heroTiltPivot.position.y = Math.max(0, 0.04 + hoverBob + heroJumpY);
-    heroTiltPivot.scale.set(
-      heroCurrentScale * (1 + heroSquash * 0.5),
-      heroCurrentScale * (1 - heroSquash),
-      heroCurrentScale * (1 + heroSquash * 0.5),
-    );
-    const leanX = Math.max(-0.24, Math.min(0.24, heroVz * 0.032));
-    const leanZ = Math.max(-0.24, Math.min(0.24, -heroVx * 0.032));
-    heroTiltPivot.rotation.x += (leanX - heroTiltPivot.rotation.x) * Math.min(1, rawDt * 12);
-    heroTiltPivot.rotation.z += (leanZ - heroTiltPivot.rotation.z) * Math.min(1, rawDt * 12);
+    const runAmp = Math.min(1, hSpd / 5.5);
+    const strideBob = heroJumpY > 0.05 ? 0 : (runAmp > 0.08 ? Math.abs(Math.sin(heroRunPhase)) * 0.075 * runAmp : Math.sin(t * 3.8) * 0.025);
+    const slamDip = heroLandSlamT > 0 ? Math.sin((heroLandSlamT / 0.30) * Math.PI) * 0.24 : 0;
+    heroTiltPivot.position.y = Math.max(0, strideBob + heroJumpY - slamDip);
+    heroTiltPivot.scale.setScalar(heroCurrentScale);
+
+    // Jump-pad aerial tuck-flip OR crisp velocity lean
+    if (heroJumpY > 0.20) {
+      heroTiltPivot.rotation.x += dt * 11.5;
+      heroTiltPivot.rotation.z *= Math.max(0, 1 - rawDt * 10);
+    } else {
+      const leanX = Math.max(-0.28, Math.min(0.28, heroVz * (heroDashingFlag ? 0.042 : 0.024)));
+      const leanZ = Math.max(-0.28, Math.min(0.28, -heroVx * (heroDashingFlag ? 0.042 : 0.024)));
+      heroTiltPivot.rotation.x += (leanX - heroTiltPivot.rotation.x) * Math.min(1, rawDt * 12);
+      heroTiltPivot.rotation.z += (leanZ - heroTiltPivot.rotation.z) * Math.min(1, rawDt * 12);
+    }
+
+    // Lower body (Part_Pelvis -> Thighs -> Shins) follows movement direction; Upper body (Part_Torso) aims independently!
+    if (heroParts.pelvis) {
+      heroParts.pelvis.rotation.y = heroMoveYaw;
+      heroParts.pelvis.rotation.z = runAmp > 0.1 && heroJumpY < 0.1 ? Math.sin(heroRunPhase) * 0.06 * runAmp : 0;
+    }
+    if (heroParts.thighL && heroParts.thighR && heroParts.shinL && heroParts.shinR) {
+      if (heroJumpY > 0.18) {
+        // Aerial tuck-flip knees
+        heroParts.thighL.rotation.x = -0.95;
+        heroParts.thighR.rotation.x = -0.82;
+        heroParts.shinL.rotation.x = 1.35;
+        heroParts.shinR.rotation.x = 1.25;
+      } else if (heroLandSlamT > 0) {
+        // Single-knee ground slam pose!
+        const k = Math.sin((heroLandSlamT / 0.30) * Math.PI);
+        heroParts.thighL.rotation.x = -1.05 * k;
+        heroParts.shinL.rotation.x = 1.25 * k;
+        heroParts.thighR.rotation.x = 0.65 * k;
+        heroParts.shinR.rotation.x = 0.95 * k;
+      } else if (heroDashingFlag) {
+        // Aggressive forward sprint dash stance
+        heroParts.thighL.rotation.x = -0.68;
+        heroParts.shinL.rotation.x = 0.85;
+        heroParts.thighR.rotation.x = 0.62;
+        heroParts.shinR.rotation.x = 0.72;
+      } else if (runAmp > 0.08) {
+        const sn = Math.sin(heroRunPhase);
+        const cs = Math.cos(heroRunPhase);
+        heroParts.thighL.rotation.x = sn * 0.72 * runAmp;
+        heroParts.thighR.rotation.x = -sn * 0.72 * runAmp;
+        heroParts.shinL.rotation.x = Math.max(0.06, -cs * 0.88 * runAmp);
+        heroParts.shinR.rotation.x = Math.max(0.06, cs * 0.88 * runAmp);
+      } else {
+        // Alert idle combat stance
+        heroParts.thighL.rotation.x *= Math.max(0, 1 - rawDt * 12);
+        heroParts.thighR.rotation.x *= Math.max(0, 1 - rawDt * 12);
+        heroParts.shinL.rotation.x *= Math.max(0, 1 - rawDt * 12);
+        heroParts.shinR.rotation.x *= Math.max(0, 1 - rawDt * 12);
+      }
+    }
+    if (heroParts.torso) {
+      heroParts.torso.rotation.y = heroDisplayAimYaw;
+      const torsoPitch = heroLandSlamT > 0 ? -0.36 * Math.sin((heroLandSlamT / 0.30) * Math.PI)
+        : (heroDashingFlag ? -0.26 : -0.10 * runAmp);
+      heroParts.torso.rotation.x += (torsoPitch - heroParts.torso.rotation.x) * Math.min(1, rawDt * 14);
+    }
+    if (heroParts.head) {
+      heroParts.head.rotation.x = heroDashingFlag ? 0.20 : 0.04;
+    }
 
     // Holographic Twin Clone orbiting behind hero
     cloneGroup.visible = heroCloneActive;
@@ -2112,13 +2253,13 @@ export function createArenaStage(view) {
       shrineGem.position.y = 1.65 + Math.sin(t * 4.5) * 0.20;
     }
 
-    if (heroParts.base) heroParts.base.rotation.y = heroMoveYaw;
-    if (heroParts.upperPivot) heroParts.upperPivot.rotation.y = heroDisplayAimYaw;
-
-    recoilL = Math.max(0, recoilL - rawDt * 1.4);
-    recoilR = Math.max(0, recoilR - rawDt * 1.4);
-    if (heroParts.armL) heroParts.armL.rotation.x = recoilL * 0.9;
-    if (heroParts.armR) heroParts.armR.rotation.x = recoilR * 0.9;
+    recoilL = Math.max(0, recoilL - rawDt * 1.7);
+    recoilR = Math.max(0, recoilR - rawDt * 1.7);
+    const armPump = runAmp > 0.1 ? Math.sin(heroRunPhase) * 0.14 * runAmp : 0;
+    if (heroParts.armL) heroParts.armL.rotation.x = recoilL * 0.72 - armPump + (heroLandSlamT > 0 ? 0.65 : 0);
+    if (heroParts.armR) heroParts.armR.rotation.x = recoilR * 0.72 + armPump + (heroLandSlamT > 0 ? -0.45 : 0);
+    if (heroParts.forearmL) heroParts.forearmL.position.z = (heroParts.forearmLRestZ || 0) + recoilL * 0.36;
+    if (heroParts.forearmR) heroParts.forearmR.position.z = (heroParts.forearmRRestZ || 0) + recoilR * 0.36;
     if (muzzleLight.intensity > 0.05) muzzleLight.intensity *= Math.max(0, 1 - rawDt * 22);
 
     heroRing.rotation.y = t * (heroGiantFlag || heroFeverFlag ? 3.8 : 1.0);
@@ -2278,51 +2419,163 @@ export function createArenaStage(view) {
       else b.mesh.scale.setScalar(1);
     }
 
-    // 4. Enemy Squash-and-Stretch & Articulated Animation
+    // 4. v12 True Multi-Joint Articulated Enemy & Boss State Machine (ZERO rubber squash-and-stretch!)
     for (const e of entities) {
       if (!e.holder || e.dead) continue;
       const spd = e.moveSpeed || 0;
       const moving = spd > 0.2;
-      const ph = t * (e.isBoss ? 5.8 : 10.5) + e.seed;
+      const isFroNow = (e.frozenTimer || 0) > 0;
+      const frozenAll = isFroNow || heroTimeFreezeFlag;
+      const animDt = frozenAll ? 0 : dt;
+      e.gaitPhase = (e.gaitPhase || 0) + animDt * (e.isBoss ? 5.6 : (moving ? 11.2 : 3.2));
+      const ph = e.gaitPhase;
       const sn = Math.sin(ph);
+      const cs = Math.cos(ph);
 
-      e.squash = (e.squash || 0) * Math.max(0, 1 - rawDt * 12);
+      e.squash = (e.squash || 0) * Math.max(0, 1 - rawDt * 14);
+      e.hitTiltX = (e.hitTiltX || 0) * Math.max(0, 1 - rawDt * 12);
+      e.hitTiltZ = (e.hitTiltZ || 0) * Math.max(0, 1 - rawDt * 12);
       e.atkAnim = Math.max(0, (e.atkAnim || 0) - rawDt);
       const jumpY = e.jumpY || 0;
-      const bounce = e.role === 'swarm' && moving ? Math.abs(sn) * 0.22 : (e.hover ? Math.sin(t * 4.0 + e.seed) * 0.14 : 0);
+      const hoverBob = e.hover ? Math.sin(t * 4.4 + e.seed) * 0.13 : 0;
+      const stompBob = !e.hover && moving && !e.staggerTimer ? Math.abs(sn) * (e.isBoss ? 0.08 : 0.045) : 0;
 
-      e.holder.position.set(e.x, (e.hover || 0) + bounce + jumpY, e.z);
+      e.holder.position.set(e.x, (e.hover || 0) + hoverBob + stompBob + jumpY, e.z);
       e.displayYaw = lerpAngle(e.displayYaw ?? e.yaw, e.yaw || 0, Math.min(1, rawDt * 11));
       e.holder.rotation.y = e.displayYaw;
 
-      const sq = e.squash + (e.role === 'swarm' && moving ? -Math.abs(sn) * 0.14 : 0);
+      if (e.contactShadow) {
+        e.contactShadow.position.y = -((e.hover || 0) + hoverBob + stompBob + jumpY) + 0.025;
+      }
+
       if (e.meshRoot) {
         const sc = e.baseScale || 1;
-        e.meshRoot.scale.set(sc * (1 + sq * 0.55), sc * (1 - sq * 0.7), sc * (1 + sq * 0.55));
-        e.meshRoot.rotation.z = moving && !e.isBoss ? sn * 0.08 : 0;
+        e.meshRoot.scale.setScalar(sc);
+        e.meshRoot.rotation.x = e.hitTiltX;
+        e.meshRoot.rotation.z = e.hitTiltZ;
       }
 
       const pt = e.parts || {};
-      if (pt.Part_Blade) pt.Part_Blade.rotation.y += dt * (e.charging ? 22 : 9);
-      if (pt.Part_Wing_L) pt.Part_Wing_L.rotation.z = Math.sin(t * 14 + e.seed) * 0.28;
-      if (pt.Part_Wing_R) pt.Part_Wing_R.rotation.z = -Math.sin(t * 14 + e.seed) * 0.28;
-      if (pt.Part_Cannon) {
-        const pump = e.atkAnim > 0 ? Math.sin(e.atkAnim * Math.PI * 3) * 0.28 : Math.sin(t * 3.5 + e.seed) * 0.06;
-        pt.Part_Cannon.scale.set(1 + pump * 0.5, 1 - pump, 1 + pump * 0.5);
+      const staggered = (e.staggerTimer || 0) > 0;
+
+      // (a) 6-Legged Articulated Tripod Gait (enemy_roller Stag-Beetle & enemy_mortar Siege Scorpion)
+      if (pt.Part_Leg_1) {
+        const legAmp = moving ? 0.42 : 0.05;
+        for (let li = 1; li <= 6; li++) {
+          const leg = pt[`Part_Leg_${li}`];
+          if (!leg) continue;
+          const groupA = (li === 1 || li === 4 || li === 5);
+          const s = groupA ? sn : -sn;
+          const lift = groupA ? Math.max(0, cs) : Math.max(0, -cs);
+          const sgn = (li % 2 === 1) ? -1 : 1;
+          leg.rotation.y = s * legAmp;
+          leg.rotation.z = sgn * lift * (moving ? 0.34 : 0.04);
+        }
       }
-      if (pt.Part_Arm_L) pt.Part_Arm_L.rotation.x = sn * 0.32 - (e.atkAnim > 0 ? 0.65 : 0);
-      if (pt.Part_Arm_R) pt.Part_Arm_R.rotation.x = -sn * 0.32 - (e.atkAnim > 0 ? 0.65 : 0);
-      if (pt.Part_Legs) pt.Part_Legs.rotation.y = moving ? sn * 0.22 : 0;
+
+      // (b) Stag-Beetle Serrated Hazard Pincers (rhythmic chomping + wide clamp on attack!)
+      if (pt.Part_Pincer_L && pt.Part_Pincer_R) {
+        const chomp = e.atkAnim > 0 ? Math.sin(e.atkAnim * Math.PI * 5) * 0.48 : Math.sin(t * 7.5 + e.seed) * 0.16;
+        pt.Part_Pincer_L.rotation.y = 0.14 + chomp;
+        pt.Part_Pincer_R.rotation.y = -(0.14 + chomp);
+      }
+
+      // (c) Razor-Wing Assassin (swept wing fold + dive pitch during charge + high-RPM ventral turbine!)
+      if (pt.Part_Blade) pt.Part_Blade.rotation.y += animDt * (e.charging ? 26 : 10);
+      if (pt.Part_Wing_L && pt.Part_Wing_R && !e.isBoss) {
+        const fold = e.charging ? 0.56 : 0.0;
+        const bank = Math.sin(t * 9.5 + e.seed) * (e.charging ? 0.06 : 0.18);
+        pt.Part_Wing_L.rotation.y = fold;
+        pt.Part_Wing_R.rotation.y = -fold;
+        pt.Part_Wing_L.rotation.z = bank;
+        pt.Part_Wing_R.rotation.z = -bank;
+        if (pt.Part_Body) pt.Part_Body.rotation.x = e.charging ? -0.34 : -0.08;
+      }
+
+      // (d) Hexapod Siege Scorpion / Mortar Spider (chassis crouch + curling 3-segment tail recoil!)
+      if (pt.Part_Tail_1 && pt.Part_Cannon) {
+        const fireK = e.atkAnim > 0 ? Math.sin(Math.min(1, e.atkAnim / 0.45) * Math.PI) : 0;
+        if (pt.Part_Body) {
+          pt.Part_Body.position.y = (pt.Part_Body.userData.restY || 0.44) - fireK * 0.14;
+        }
+        pt.Part_Tail_1.rotation.x = -0.10 - fireK * 0.32 + Math.sin(t * 3.6 + e.seed) * 0.06;
+        if (pt.Part_Tail_2) pt.Part_Tail_2.rotation.x = 0.08 + fireK * 0.40;
+        pt.Part_Cannon.rotation.x = -fireK * 0.42;
+        pt.Part_Cannon.position.z = (pt.Part_Cannon.userData.restZ || 0) + fireK * 0.18;
+      }
+
+      // (e) Heavy Riot-Shield Trooper (heavy bipedal stomp + lowered braced shield posture + baton swing)
+      if (!e.isBoss && pt.Part_Thigh_L && pt.Part_Thigh_R) {
+        pt.Part_Thigh_L.rotation.x = moving ? sn * 0.52 : 0;
+        pt.Part_Thigh_R.rotation.x = moving ? -sn * 0.52 : 0;
+        if (pt.Part_Torso) pt.Part_Torso.rotation.x = moving ? -0.14 : -0.05;
+        if (pt.Part_Arm_L) pt.Part_Arm_L.rotation.x = e.shieldBroken ? -0.15 : -0.22;
+        if (pt.Part_Arm_R) pt.Part_Arm_R.rotation.x = (moving ? -sn * 0.25 : 0) - (e.atkAnim > 0 ? Math.sin(e.atkAnim * Math.PI * 3) * 0.85 : 0);
+      }
+
+      // (f) Horned Flame-Demon Boss Titan (Stomp / Roaring Jaw / Arm Slam / Beam Flare / Single-Knee Stagger Collapse!)
+      if (e.isBoss && pt.Part_Pelvis && pt.Part_Torso) {
+        const pelY = pt.Part_Pelvis.userData.restY || 1.02;
+        const torY = pt.Part_Torso.userData.restY || 1.24;
+        const beaming = bossBeamGroup.visible;
+        const atkK = e.atkAnim > 0 ? Math.sin(Math.min(1, e.atkAnim / 0.55) * Math.PI) : 0;
+        if (staggered) {
+          // Single-knee staggered collapse + twitch!
+          const tw = Math.sin(t * 28) * 0.06;
+          pt.Part_Pelvis.position.y = pelY - 0.34;
+          pt.Part_Torso.position.y = torY - 0.34;
+          pt.Part_Torso.rotation.x = -0.36 + tw;
+          if (pt.Part_Thigh_L) pt.Part_Thigh_L.rotation.x = -0.92;
+          if (pt.Part_Shin_L) pt.Part_Shin_L.rotation.x = 1.25;
+          if (pt.Part_Thigh_R) pt.Part_Thigh_R.rotation.x = 0.65;
+          if (pt.Part_Shin_R) pt.Part_Shin_R.rotation.x = 0.95;
+          if (pt.Part_Arm_L) pt.Part_Arm_L.rotation.x = 0.45 + tw;
+          if (pt.Part_Arm_R) pt.Part_Arm_R.rotation.x = 0.45 - tw;
+          if (pt.Part_Head) pt.Part_Head.rotation.x = -0.35 + tw;
+          if (pt.Part_Jaw) pt.Part_Jaw.rotation.x = 0.12;
+        } else {
+          pt.Part_Pelvis.position.y = pelY;
+          pt.Part_Torso.position.y = torY;
+          pt.Part_Torso.rotation.x = beaming ? 0.22 : (atkK > 0 ? -0.22 * atkK : (moving ? -0.10 : 0));
+          if (pt.Part_Thigh_L && pt.Part_Thigh_R) {
+            pt.Part_Thigh_L.rotation.x = moving ? sn * 0.52 : 0;
+            pt.Part_Thigh_R.rotation.x = moving ? -sn * 0.52 : 0;
+          }
+          if (pt.Part_Shin_L && pt.Part_Shin_R) {
+            pt.Part_Shin_L.rotation.x = moving ? Math.max(0.05, -cs * 0.58) : 0;
+            pt.Part_Shin_R.rotation.x = moving ? Math.max(0.05, cs * 0.58) : 0;
+          }
+          if (pt.Part_Arm_L && pt.Part_Arm_R) {
+            const slamLift = beaming ? -0.55 : (atkK > 0 ? -1.15 * atkK : 0);
+            pt.Part_Arm_L.rotation.x = (moving ? -sn * 0.36 : 0) + slamLift;
+            pt.Part_Arm_R.rotation.x = (moving ? sn * 0.36 : 0) + slamLift;
+            pt.Part_Arm_L.rotation.z = beaming ? 0.48 : 0.08;
+            pt.Part_Arm_R.rotation.z = beaming ? -0.48 : -0.08;
+          }
+          if (pt.Part_Head) pt.Part_Head.rotation.x = beaming ? 0.20 : 0;
+          if (pt.Part_Jaw) pt.Part_Jaw.rotation.x = (beaming || atkK > 0.2) ? -0.45 : -0.06 - Math.abs(Math.sin(t * 2.8)) * 0.08;
+          if (pt.Part_Wing_L && pt.Part_Wing_R) {
+            const flare = beaming ? 0.42 : (atkK * 0.28 + Math.sin(t * 3.5) * 0.06);
+            pt.Part_Wing_L.rotation.y = flare;
+            pt.Part_Wing_R.rotation.y = -flare;
+          }
+          if (pt.Part_Cannon_L && pt.Part_Cannon_R) {
+            const rec = atkK * 0.22;
+            pt.Part_Cannon_L.position.z = (pt.Part_Cannon_L.userData.restZ || 0) + rec;
+            pt.Part_Cannon_R.position.z = (pt.Part_Cannon_R.userData.restZ || 0) + rec;
+          }
+        }
+      }
+
       if (e.weakCore) e.weakCore.scale.setScalar(0.92 + Math.sin(t * 7 + e.seed) * 0.15);
       if (e.shieldAura && e.shieldAura.visible) e.shieldAura.rotation.y = t * 1.8;
       if (e.eliteHalo) { e.eliteHalo.rotation.y = -t * 2.6; e.eliteHalo.scale.setScalar((e.radius || 0.7) * (1.78 + Math.sin(t * 8 + e.seed) * 0.14)); }
       if (e.iceShell) {
-        const isFro = (e.frozenTimer || 0) > 0 || heroTimeFreezeFlag;
+        const isFro = isFroNow || heroTimeFreezeFlag;
         e.iceShell.visible = isFro;
         if (isFro) e.iceShell.rotation.y = t * 1.4;
       }
 
-      const isFroNow = (e.frozenTimer || 0) > 0;
       if (e.hitFlash > 0) {
         e.hitFlash -= rawDt;
         if (e.hitFlash <= 0 && e.meshRoot) {
@@ -2385,13 +2638,13 @@ export function createArenaStage(view) {
         }
         b.smokeCd -= dt;
         if (b.smokeCd <= 0) {
-          b.smokeCd = 0.05;
-          const sm = new SpriteMaterial({ map: vfxTex.smoke, color: 0xffe0a8, transparent: true, opacity: 0.68, depthWrite: false });
-          const sp = new Sprite(sm);
+          b.smokeCd = 0.055;
+          const sm = new MeshStandardMaterial({ color: 0xf0dcc0, roughness: 0.92, metalness: 0.0, transparent: true, opacity: 0.76 });
+          const sp = new Mesh(geoComicPuff, sm);
           sp.position.set(b.x, b.y, b.z);
-          sp.scale.setScalar(0.45);
+          sp.scale.setScalar(0.24);
           vfxGroup.add(sp);
-          fxList.push({ type: 'cloud', mesh: sp, mat: sm, life: 0.28, maxLife: 0.28, vx: 0, vy: 0.4, vz: 0, s0: 0.42, s1: 0.92 });
+          fxList.push({ type: 'cloud3d', mesh: sp, mat: sm, life: 0.26, maxLife: 0.26, vx: 0, vy: 0.45, vz: 0, s0: 0.22, s1: 0.48 });
         }
       }
       b.x += b.vx * dt;
@@ -2657,6 +2910,18 @@ export function createArenaStage(view) {
           fx.vel.x *= 0.68; fx.vel.z *= 0.68;
         }
         fx.mat.opacity = Math.max(0, 1 - k * k);
+      } else if (fx.type === 'cloud3d') {
+        fx.mesh.position.x += fx.vx * rawDt;
+        fx.mesh.position.y += fx.vy * rawDt;
+        fx.mesh.position.z += fx.vz * rawDt;
+        fx.vx *= Math.max(0, 1 - rawDt * 4.0);
+        fx.vz *= Math.max(0, 1 - rawDt * 4.0);
+        // Stylised comic puff curve: rapid expand to s1, then clean shrink-pop away!
+        const popScale = k < 0.45
+          ? fx.s0 + (fx.s1 - fx.s0) * Math.sin((k / 0.45) * Math.PI * 0.5)
+          : fx.s1 * Math.max(0.04, 1 - ((k - 0.45) / 0.55) * 0.92);
+        fx.mesh.scale.setScalar(popScale);
+        fx.mat.opacity = Math.max(0, (1 - k * k) * 0.92);
       } else if (fx.type === 'cloud') {
         fx.mesh.position.x += fx.vx * rawDt;
         fx.mesh.position.y += fx.vy * rawDt;
@@ -2698,7 +2963,7 @@ export function createArenaStage(view) {
     geoQuadFlat.dispose(); geoUnitPlane.dispose(); geoBeamPlaneH.dispose(); geoBeamPlaneV.dispose(); geoXpGem.dispose(); geoSphere.dispose(); geoSmoothSphere.dispose();
     geoBolt.dispose(); geoMissile.dispose(); geoSawDisc.dispose(); geoSawTooth.dispose();
     geoFlameCone.dispose(); geoCrossV.dispose(); geoCrossH.dispose(); geoLane.dispose();
-    geoHemiDome.dispose(); geoTorusRing.dispose(); geoAccretionRing.dispose(); geoRockChunk.dispose(); geoMagmaCol.dispose(); geoTrailCone.dispose(); spokeGeo.dispose(); daisOuterGeo.dispose(); daisInnerGeo.dispose();
+    geoHemiDome.dispose(); geoTorusRing.dispose(); geoAccretionRing.dispose(); geoRockChunk.dispose(); geoMagmaCol.dispose(); geoTrailCone.dispose(); geoComicPuff.dispose(); geoSparkShard.dispose(); geoSlashArc3D.dispose(); contactShadowMat.dispose(); spokeGeo.dispose(); daisOuterGeo.dispose(); daisInnerGeo.dispose();
     bannerGeo.dispose(); waterfallGeo.dispose(); rayGeo.dispose(); thrusterGeo.dispose();
     padGeoBase.dispose(); padGeoCore.dispose(); padBaseMat.dispose();
     for (const jp of jumpPadMeshes) { jp.coreMat.dispose(); jp.ringMat.dispose(); jp.glowMat.dispose(); }

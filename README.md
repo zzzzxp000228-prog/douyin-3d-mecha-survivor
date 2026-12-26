@@ -1,10 +1,23 @@
 # 《3D星穹机甲：元素割草》
 
-面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **1.18 MB**（远低于 4 MB 限额）。
+面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **1.99 MB**（远低于 4 MB 限额）。
 
-## 当前版本（v11）已实装核心特性
+## 当前版本（v12）已实装核心特性
 
-- **v11 真 3D 立体与雕塑级美术重构（保留 v10.1 全部玩法逻辑）**：
+- **v12 商业手游美术与多关节动作重构（保留 v11.1 全部玩法逻辑、HUD 排版与关卡系统）**：
+  1. **6 套高辨识度多关节 3D 模型 + Cycles 手绘风格烘焙 UV 贴图**（Blender 4.2 `assets/models/*.gltf` + `tex_*.jpg`）：
+     - 彻底重做 6 套角色与怪物模型（零方块素模）：`hero_mecha`（发光面罩头盔、斜肩装甲、胸口反应炉、双段大腿/小腿/脚掌、双段肩/肘/双联脉冲步枪、双喷口推进背包，12 个独立关节）、`enemy_roller`（弯弧甲壳 + 黑黄警示条纹锯齿大钳 + 发光复眼 + 6 条独立机械节肢，9 关节）、`enemy_dasher`（流线掠翼机壳 + 能量核心舱 + 旋转涡轮刃翼 + 俯冲尖喙，4 关节）、`enemy_shield`（厚重倒角黑黄条纹防暴盾 + 独眼头盔 + 粗壮四肢，8 关节）、`enemy_mortar`（弧形能量炮穹顶 + 6 条机械节肢 + 3 段可卷曲蝎尾迫击炮，10 关节）、`boss_titan`（多角威压头盔 + 可动咆哮下颚 + 胸口熔核 `WeakCore_Main` + 翼状散热片 + 双肩炮 + 利爪双臂与重甲双足，17 关节）；
+     - 全部模型在 Blender 4.2 展开非重叠 UV 并 Cycles 烘焙 `512×512` 手绘风格化 JPG 贴图（顶底明暗渐变 + 凹槽深色 AO + 装甲接缝线 + 边缘高光磨损 + 黑黄警示涂装，零 `.webp`）。
+  2. **真多关节步态与战斗动作机**（`arena-stage.js`，纯父子关节节点层级，零 `SkinnedMesh`）：
+     - **主角**：真实双腿交替奔跑/冲刺前倾、下半身随移动方向 + 上半身独立转向瞄准、开火时左右枪臂交替后坐力与枪身回弹、踩跳板空中缩身翻滚与落地单膝砸地、冲刺留下 **3D 半透明机甲实体残影 + 3D 速度锥**；
+     - **4 类小怪 & Boss**：6 足虫交替三角步态 + 张合双钳夹击、刺客冲刺前倾斜收翼蓄力、盾卫举盾压低重心推进、炮蛛发炮底盘下压 + 3 段蝎尾后坐回弹、Boss 咆哮蓄力前摇 / 挥砸与开胸扫射 / 破韧单膝跪地抽搐，全面取代卡通压扁弹跳。
+  3. **风格化 3D 体积特效替代 2D 扁平贴片**（`arena-stage.js`）：
+     - 爆炸与爆烟升级为 **5–8 颗受光 3D 立体球形漫画云团网格**（`geoComicPuff`，暖橙→暖灰膨胀上飘缩灭），彻底替换 `vfx_smoke_puff` 扁平黄块；
+     - 环绕光刃与近战挥斩升级为 **3D 弯曲月牙刀光曲面网格**（`geoSlashArc3D`），受击飞溅采用细锐 **3D 火花碎片**（`geoSparkShard`），所有角色、怪物、Boss 与掩体脚下补齐柔和 **底部接触暗影（Contact Shadow）**，并清理废弃的 `assets/vfx/vfx_magic_circle.png`（-145 KB）。
+  4. **统一商业手游地表与神殿残墙场景视觉**（`assets/models/tex_stone_floor.jpg` + `env_props.gltf` + `view.js` + `game-data.js`）：
+     - 彻底替换高对比黑缝砖地为 **`1024×1024` 无缝低对比手绘神殿砂岩大板**（`4.5×4.5` 平铺 + 柔和法线/粗糙度贴图），让地面退作沉稳基底、主角与弹道成为绝对视觉焦点；
+     - 重做 `Prop_Wall` 掩体为带倒角浮雕、基座碎石与青苔的 **古神殿残墙/矮石坛**（配 `512×512` 烘焙 `tex_env_props.jpg`），并拉顺近景清晰 + 远景柔和空气透视雾效（`fogNear: 38 / fogFar: 98`）与冷暖明暗光影（`hemi: 0.54` / `sun: 2.82` / `rim: 1.12`）。
+- **v11 真 3D 立体场景纵深（已完整保留）**：
   1. **打破平板地板，建真实 3D 立体场景纵深**（`arena-stage.js` + Blender 4.2 `assets/models/env_props.gltf` + PBR 贴图）：
      - 竞技场中央升级为 **真实 3D 八角浅浮雕祭台**（多层倒角阶梯 + 实体镶边 + 悬浮能量环），彻底取代平面地面 PNG 法阵；
      - 场周新增 **带厚度与倒角的 3D 实体石框镶边、四角棱堡、断拱门（`Prop_Arch`）、残垣石阶（`Prop_Steps`）、多层次悬崖岩石底座（`Prop_CliffRock`）与 3D 实体晶簇**，相机移动时具备清晰的前后景 3D 视差；
@@ -93,9 +106,9 @@ $zip = "$proj\.douyin-interact-bridge-cli\douyin-interact-content.zip"
 & $cli preview $zip --scene feed --no-open
 ```
 
-4. **当前已验证基线（v11）**：
-   - `check` 与 `pack`：`ok: true`、`errors: []`、`container.status: "passed"`、`leaked_blob_files: 0`、`canvas_churn.detail.created: 0`；包体 `1,239,785` 字节（约 **1.18 MB**，64 个文件，零 `.webp`，含 899 字形字体子集 `still_missing=0`）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
-   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 独立冷启动）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`（Feed DPR2 `non_black_ratio: 0.996` / `luma_mean: 131.3` / `luma_std: 60.8`；Detail DPR2 `non_black_ratio: 0.996` / `center_non_black_ratio: 0.999` / `luma_mean: 117.2` / `luma_std: 50.2`）。
+4. **当前已验证基线（v12）**：
+   - `check` 与 `pack`：`ok: true`、`errors: []`、`ios_high_performance_mode: true`、`ios_high_performance_mode_plus: true`；包体 `2,089,047` 字节（约 **1.99 MB**，78 个文件，零 `.webp`，含 899 字形字体子集 `still_missing=0`）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
+   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 独立冷启动）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`、`dpr_layout_mismatch: false`（Feed DPR2 `non_black_ratio: 0.998` / `center_non_black_ratio: 0.999` / `luma_mean: 161.5` / `luma_std: 53.7` / `mean_diff: 0.0119`；Detail DPR2 `non_black_ratio: 0.998` / `center_non_black_ratio: 0.998` / `luma_mean: 173.9` / `luma_std: 49.8` / `mean_diff: 0.0117`）。
    - **尚未执行**：抖音 APP 真机扫码/调试验收、平台 `upload` 与 `publish`（目标账号「啤酒肚老头」，待玩法打磨满意后再由用户确认上传发布）。
 
 ## 下一步可继续扩展的方向（供接力 AI 参考）

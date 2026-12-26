@@ -225,9 +225,9 @@ export function createView(canvas) {
   scene.environment = envTex;
   pmrem.dispose();
 
-  // Cinematic 3-Point Stylized Lighting Rig + Crisp Oblique 1024x1024 PCFShadowMap (warm key vs. cool blue shadow + sharp rim!)
-  const hemi = new HemisphereLight(WORLDS[0].hemiSky, WORLDS[0].hemiGnd, 0.58);
-  const sunLight = new DirectionalLight(WORLDS[0].sunCol, 2.75);
+  // Cinematic 3-Point Stylized Lighting Rig + Crisp Oblique 1024x1024 PCFShadowMap (warm key vs. cool blue shadow + controlled rim!)
+  const hemi = new HemisphereLight(WORLDS[0].hemiSky, WORLDS[0].hemiGnd, 0.54);
+  const sunLight = new DirectionalLight(WORLDS[0].sunCol, 2.82);
   sunLight.position.set(16, 14.5, 11.5);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(1024, 1024);
@@ -239,7 +239,7 @@ export function createView(canvas) {
   sunLight.shadow.camera.bottom = -17.5;
   sunLight.shadow.normalBias = 0.030;
   sunLight.shadow.bias = -0.0003;
-  const rimLight = new DirectionalLight(WORLDS[0].rimCol, 1.45);
+  const rimLight = new DirectionalLight(WORLDS[0].rimCol, 1.12);
   rimLight.position.set(-14, 9, -15);
   scene.add(hemi, sunLight, sunLight.target, rimLight);
 
