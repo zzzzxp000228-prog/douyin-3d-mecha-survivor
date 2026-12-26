@@ -278,7 +278,7 @@ export function createArenaStage(view) {
     g.computeVertexNormals();
     return g;
   }
-  const geoSlashArc3D = createCrescentSlashGeo(1.95, 3.22, Math.PI * 0.88, 22);
+  const geoSlashArc3D = createCrescentSlashGeo(2.26, 2.78, Math.PI * 0.72, 20);
 
   // Box-project UVs for procedural GLTF stone props & sculpted 3D dais surfaces!
   function ensureBoxUV(geo, scale = 0.42, force = false) {
@@ -321,54 +321,69 @@ export function createArenaStage(view) {
   // -------------------- Sun-Drenched Floating Island Diorama --------------------
   let activeWorld = WORLDS[0];
 
-  // 1. Main Courtyard Sandstone Floor (v12 1024x1024 flagstones + v14 world-space macro anti-tiling shader!)
+  // 1. Main Courtyard Sandstone Floor (v12 1024x1024 flagstones + v14.2 zero-shader-compile vertex-color macro anti-tiling!)
   const floorMat = new MeshStandardMaterial({
     color: 0xeae2d6,
     metalness: 0.04,
     roughness: 0.86,
     envMapIntensity: 0.30,
+    vertexColors: true,
   });
-  floorMat.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 v14Wp = modelMatrix * vec4(transformed, 1.0);\nvWorldPos = v14Wp.xyz;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
-      .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        vec2 wp = vWorldPos.xz;
-        float n1 = sin(wp.x * 0.17 + cos(wp.y * 0.13) * 1.6) * cos(wp.y * 0.19 - sin(wp.x * 0.11) * 1.4);
-        float n2 = sin(wp.x * 0.43 + wp.y * 0.37) * 0.5 + cos(wp.x * 0.29 - wp.y * 0.41) * 0.5;
-        vec3 v14Tint = vec3(1.0 + n1 * 0.075, 1.0 + n1 * 0.022, 1.0 - n1 * 0.075);
-        float v14Cloud = 1.0 + n2 * 0.065;
-        float v14Edge = 1.0 - smoothstep(11.5, 19.2, length(wp)) * 0.16;
-        diffuseColor.rgb *= v14Tint * v14Cloud * v14Edge;`,
-      );
-  };
-  floorMat.customProgramCacheKey = () => 'v14-world-floor';
-  const floorMesh = new Mesh(new BoxGeometry(37.6, 0.9, 37.6), floorMat);
+  const floorGeo = new BoxGeometry(37.6, 0.9, 37.6, 24, 1, 24);
+  {
+    const fPos = floorGeo.attributes.position;
+    const fCols = new Float32Array(fPos.count * 3);
+    for (let i = 0; i < fPos.count; i++) {
+      const wx = fPos.getX(i);
+      const wz = fPos.getZ(i);
+      const n1 = Math.sin(wx * 0.17 + Math.cos(wz * 0.13) * 1.6) * Math.cos(wz * 0.19 - Math.sin(wx * 0.11) * 1.4);
+      const n2 = Math.sin(wx * 0.43 + wz * 0.37) * 0.5 + Math.cos(wx * 0.29 - wz * 0.41) * 0.5;
+      const dist = Math.hypot(wx, wz);
+      const tEdge = Math.max(0, Math.min(1, (dist - 11.5) / (19.2 - 11.5)));
+      const sEdge = tEdge * tEdge * (3 - 2 * tEdge);
+      const cloud = 1.0 + n2 * 0.065;
+      const edge = 1.0 - sEdge * 0.16;
+      const mult = cloud * edge;
+      fCols[i * 3]     = Math.min(1.12, (1.0 + n1 * 0.075) * mult);
+      fCols[i * 3 + 1] = Math.min(1.08, (1.0 + n1 * 0.022) * mult);
+      fCols[i * 3 + 2] = Math.min(1.12, (1.0 - n1 * 0.075) * mult);
+    }
+    floorGeo.setAttribute('color', new BufferAttribute(fCols, 3));
+  }
+  const floorMesh = new Mesh(floorGeo, floorMat);
   floorMesh.position.set(0, -0.45, 0);
   floorMesh.receiveShadow = true;
   islandGroup.add(floorMesh);
 
   const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 4.5, 4.5);
   floorMat.map = floorTex;
+  let floorNormTex = null;
+  let floorRoughTex = null;
+  let floorMapsDone = 0;
+  function commitFloorPbrMaps() {
+    floorMapsDone += 1;
+    if (floorMapsDone < 2) return;
+    if (floorNormTex) {
+      floorMat.normalMap = floorNormTex;
+      floorMat.normalScale.set(0.72, 0.72);
+    }
+    if (floorRoughTex) floorMat.roughnessMap = floorRoughTex;
+    floorMat.needsUpdate = true;
+  }
   const floorNorm = texLoader.load('assets/models/tex_stone_normal.jpg', (ntex) => {
     ntex.wrapS = RepeatWrapping;
     ntex.wrapT = RepeatWrapping;
     ntex.repeat.set(4.5, 4.5);
-    floorMat.normalMap = ntex;
-    floorMat.normalScale.set(0.72, 0.72);
-    floorMat.needsUpdate = true;
-  }, undefined, () => {});
+    floorNormTex = ntex;
+    commitFloorPbrMaps();
+  }, undefined, () => { commitFloorPbrMaps(); });
   const floorRough = texLoader.load('assets/models/tex_stone_roughness.jpg', (rtex) => {
     rtex.wrapS = RepeatWrapping;
     rtex.wrapT = RepeatWrapping;
     rtex.repeat.set(4.5, 4.5);
-    floorMat.roughnessMap = rtex;
-    floorMat.needsUpdate = true;
-  }, undefined, () => {});
+    floorRoughTex = rtex;
+    commitFloorPbrMaps();
+  }, undefined, () => { commitFloorPbrMaps(); });
 
   // 2. Sculpted Floating Island Rim Curb (multi-tier 3D stone border!) + Multi-Tier Rocky Cliff Underbelly
   const rimMat = new MeshStandardMaterial({ map: curbStoneTex, color: 0xcab8a0, metalness: 0.06, roughness: 0.80, envMapIntensity: 0.30 });
@@ -1311,7 +1326,7 @@ export function createArenaStage(view) {
   heroSoftGlow.position.y = 0.046;
   heroSoftGlow.scale.setScalar(1.15);
   const heroDomeMat = new MeshBasicMaterial({
-    color: 0xffd138, transparent: true, opacity: 0.16, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    color: 0xffc638, transparent: true, opacity: 0.08, blending: AdditiveBlending, depthWrite: false,
   });
   const heroDome = new Mesh(geoHemiDome, heroDomeMat);
   heroDome.position.y = 0.04;
@@ -1331,11 +1346,11 @@ export function createArenaStage(view) {
   const thrustGlow = new Sprite(thrustGlowMat); thrustGlow.position.set(0, -0.32, 0.24); thrustGlow.scale.setScalar(0.82);
   thrusterPivot.add(thrustL, thrustR, thrustGlow);
 
-  // v13 True 3D Curved Tapered Crescent Blade-Slash Meshes with Vertex-Color Gradient (blazing tip -> transparent tail!)
+  // v14.2 Sleek Razor-Sharp 3D Crescent Blade-Slash Arcs (no muddy yellow floor pancake!)
   const sawArcGroup = new Group();
   sawArcGroup.visible = false;
   const sawOrbitMat = new MeshBasicMaterial({
-    color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.86, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+    color: 0xffc838, vertexColors: true, transparent: true, opacity: 0.46, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
   });
   const sawArc1 = new Mesh(geoSlashArc3D, sawOrbitMat); sawArc1.rotation.z = 0.12;
   const sawArc2 = new Mesh(geoSlashArc3D, sawOrbitMat); sawArc2.rotation.y = Math.PI; sawArc2.rotation.z = -0.12;
@@ -2138,7 +2153,7 @@ export function createArenaStage(view) {
     };
   }
 
-  const iceShellMat = new MeshStandardMaterial({ color: 0x78e8ff, emissive: 0x18a8e8, emissiveIntensity: 0.28, transparent: true, opacity: 0.26, roughness: 0.16, depthWrite: false });
+  const iceShellMat = new MeshStandardMaterial({ color: 0x58d8f8, emissive: 0x1088cc, emissiveIntensity: 0.16, transparent: true, opacity: 0.14, roughness: 0.18, depthWrite: false });
 
   // -------------------- Stylized Enemies --------------------
   async function attachEnemy(entity, modelKey, scale = 1.0, bossTheme = null) {
@@ -2162,14 +2177,23 @@ export function createArenaStage(view) {
     const cSh = addContactShadow(holder, shRad, shRad, -(entity.hover || 0) + 0.041);
     entity.contactShadow = cSh;
     if ((entity.maxShield || 0) > 0 && !entity.shieldBroken) {
-      const auraMat = new MeshBasicMaterial({
-        color: 0x32ecff, transparent: true, opacity: 0.22, blending: AdditiveBlending, side: DoubleSide, depthWrite: false,
+      // v14.2 Crisp low-profile cyan energy ring + whisper-thin front-only shell (zero chalk-white floor washout on Boss/Shield!)
+      const auraG = new Group();
+      const ringMat = new MeshBasicMaterial({
+        color: 0x26d8ff, transparent: true, opacity: 0.72, depthWrite: false,
       });
-      const aura = new Mesh(geoHemiDome, auraMat);
-      aura.position.y = 0.04;
-      aura.scale.setScalar(entity.isBoss ? 2.25 : 1.22);
-      holder.add(aura);
-      entity.shieldAura = aura;
+      const ringM = new Mesh(geoTorusRing, ringMat);
+      ringM.position.y = 0.22;
+      ringM.scale.setScalar(entity.isBoss ? 1.85 : 0.96);
+      const domeMat = new MeshBasicMaterial({
+        color: 0x28d8ff, transparent: true, opacity: 0.06, blending: AdditiveBlending, depthWrite: false,
+      });
+      const domeM = new Mesh(geoHemiDome, domeMat);
+      domeM.position.y = 0.04;
+      domeM.scale.setScalar(entity.isBoss ? 1.92 : 1.04);
+      auraG.add(ringM, domeM);
+      holder.add(auraG);
+      entity.shieldAura = auraG;
     }
     if (entity.isElite) {
       const crownMat = new MeshBasicMaterial({
@@ -2264,8 +2288,8 @@ export function createArenaStage(view) {
   }
 
   function flashEnemyHit(entity, knockX = 0, knockZ = 0, frozen = false) {
-    entity.hitFlash = 0.08;
-    entity.squash = 0.10;
+    entity.hitFlash = 0.06;
+    entity.squash = 0.09;
     // Directional crisp hit-recoil tilt (replaces cartoonish whole-body rubber squash!)
     const knMag = Math.hypot(knockX, knockZ);
     if (knMag > 0.01) {
@@ -2281,8 +2305,8 @@ export function createArenaStage(view) {
     if (!entity.meshRoot) return;
     entity.meshRoot.traverse((o) => {
       if (o.isMesh && o.material && o.material.emissive) {
-        o.material.emissive.setHex(frozen ? 0x2ec8f0 : 0xffffff);
-        o.material.emissiveIntensity = frozen ? 0.28 : 0.30;
+        o.material.emissive.setHex(frozen ? 0x24a8dc : 0xffeedd);
+        o.material.emissiveIntensity = frozen ? 0.20 : 0.18;
       }
     });
   }
@@ -2614,13 +2638,13 @@ export function createArenaStage(view) {
     const camGoalX = (rigFeedMode
       ? heroX * 0.72
       : Math.max(-maxTrackX, Math.min(maxTrackX, heroX + heroVx * 0.05))) + sx;
-    const camGoalY = (rigFeedMode ? 8.8 : 10.2) + camZoomOffset * 0.55 + sy;
-    const camGoalZ = heroZ + (rigFeedMode ? 10.6 : 13.4) + camZoomOffset * 0.65;
+    const camGoalY = (rigFeedMode ? 9.6 : 10.2) + camZoomOffset * 0.55 + sy;
+    const camGoalZ = heroZ + (rigFeedMode ? 12.2 : 13.4) + camZoomOffset * 0.65;
     const camLerpXZ = Math.min(1, rawDt * (rigFeedMode ? 7.5 : 14.0));
     camera.position.x += (camGoalX - camera.position.x) * camLerpXZ;
     camera.position.y += (camGoalY - camera.position.y) * Math.min(1, rawDt * 8.0);
     camera.position.z += (camGoalZ - camera.position.z) * camLerpXZ;
-    camera.lookAt(trackX, 0.72 + sy * 0.25, heroZ - (rigFeedMode ? 2.5 : 1.4));
+    camera.lookAt(trackX, 0.72 + sy * 0.25, heroZ - (rigFeedMode ? 2.1 : 1.4));
     view.updateShadowTarget(heroX, heroZ);
 
     // Environment life: 3D dais rune torus pulse, islets, ocean, waterfalls, clouds, banners, braziers, motes

@@ -515,58 +515,7 @@ export function createView(canvas) {
       }
     }
 
-    // 4. Screen Edge Feedback Vignette (Red damage / Low-HP <30% pulsing danger / White Hit-Stop / Time-Slow / Titan Gold / Solar FEVER — zero gradient, zero clip!)
-    const hpRatio = model.hpRatio ?? (model.heroBar ? model.heroBar.hpRatio : 1);
-    if ((model.hitFlash || 0) > 0.01) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 32, 56, ${Math.min(0.76, model.hitFlash * 0.78).toFixed(2)})`;
-      ctx.lineWidth = 22;
-      ctx.strokeRect(4, 4, width - 8, height - 8);
-      ctx.strokeStyle = `rgba(255, 80, 96, ${Math.min(0.42, model.hitFlash * 0.45).toFixed(2)})`;
-      ctx.lineWidth = 42;
-      ctx.strokeRect(2, 2, width - 4, height - 4);
-      ctx.restore();
-    } else if (model.mode === 'detail' && !model.overlay && !model.runEnded && hpRatio > 0 && hpRatio < 0.30) {
-      const pulse = 0.16 + 0.16 * Math.sin(performance.now() * 0.0075);
-      ctx.save();
-      ctx.strokeStyle = `rgba(235, 24, 48, ${pulse.toFixed(2)})`;
-      ctx.lineWidth = 46;
-      ctx.strokeRect(2, 2, width - 4, height - 4);
-      ctx.strokeStyle = `rgba(255, 52, 72, ${(pulse * 1.45).toFixed(2)})`;
-      ctx.lineWidth = 14;
-      ctx.strokeRect(4, 4, width - 8, height - 8);
-      ctx.restore();
-    } else if ((model.whiteFlash || 0) > 0.01) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.56, model.whiteFlash * 0.60).toFixed(2)})`;
-      ctx.lineWidth = 14;
-      ctx.strokeRect(3, 3, width - 6, height - 6);
-      ctx.restore();
-    } else if (model.timeFreezeActive) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(66, 238, 255, 0.52)';
-      ctx.lineWidth = 12;
-      ctx.strokeRect(3, 3, width - 6, height - 6);
-      ctx.restore();
-    } else if (model.giantActive) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 212, 56, 0.56)';
-      ctx.lineWidth = 14;
-      ctx.strokeRect(3, 3, width - 6, height - 6);
-      ctx.restore();
-    } else if ((model.feverRatio || 0) > 0.01) {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(255, 206, 56, 0.42)';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(3, 3, width - 6, height - 6);
-      ctx.restore();
-    } else if ((model.levelFlash || 0) > 0.01) {
-      ctx.save();
-      ctx.strokeStyle = `rgba(255, 214, 72, ${Math.min(0.55, model.levelFlash * 0.60).toFixed(2)})`;
-      ctx.lineWidth = 14;
-      ctx.strokeRect(4, 4, width - 8, height - 8);
-      ctx.restore();
-    }
+    // 4. Screen Edge Feedback Vignette moved to silky radial optical vignette in drawHud() (zero blocky strokeRect frames!)
   }
 
   // -------------------- Arcade Circular Thumb Button (Dash / Ult, with tactile press scale & generous touch pad!) --------------------
@@ -1564,32 +1513,41 @@ export function createView(canvas) {
       drawText(ctx, model.caption || '正在进入浮岛战场...', band.cx, height * 0.46 + 52, w - 24, 16, {
         font, maxSize: 12, minSize: 9, color: '#5ce8ff',
       });
-    } else if (model.mode === 'feed') {
-      // v14.1 silky optical radial vignette (drawn cleanly first before any rgba fill, zero hard step borders!)
+    } else if (model.mode === 'feed' || model.mode === 'detail') {
+      // v14.2 unified silky optical radial vignette + smooth combat edge tint (drawn BEFORE any rgba fill -> zero blocky strokeRect frames, zero Canvas2D warnings!)
       ctx.save();
       const rIn = Math.min(width, height) * 0.36;
       const rOut = Math.hypot(width, height) * 0.58;
       const vg = ctx.createRadialGradient(width * 0.5, height * 0.48, rIn, width * 0.5, height * 0.5, rOut);
-      vg.addColorStop(0, 'rgba(8, 12, 22, 0)');
-      vg.addColorStop(0.68, 'rgba(8, 12, 22, 0.04)');
-      vg.addColorStop(1, 'rgba(6, 10, 18, 0.28)');
+      const hpRatio = model.hpRatio ?? (model.heroBar ? model.heroBar.hpRatio : 1);
+      if ((model.hitFlash || 0) > 0.01) {
+        const a = Math.min(0.58, model.hitFlash * 0.62);
+        vg.addColorStop(0, 'rgba(220, 24, 48, 0)');
+        vg.addColorStop(0.62, `rgba(210, 20, 44, ${(a * 0.24).toFixed(2)})`);
+        vg.addColorStop(1, `rgba(235, 24, 52, ${a.toFixed(2)})`);
+      } else if (model.mode === 'detail' && !model.overlay && !model.runEnded && hpRatio > 0 && hpRatio < 0.30) {
+        const pulse = 0.28 + 0.18 * Math.sin(performance.now() * 0.0075);
+        vg.addColorStop(0, 'rgba(180, 14, 34, 0)');
+        vg.addColorStop(0.64, `rgba(180, 14, 34, ${(pulse * 0.22).toFixed(2)})`);
+        vg.addColorStop(1, `rgba(215, 20, 44, ${pulse.toFixed(2)})`);
+      } else if (model.timeFreezeActive) {
+        vg.addColorStop(0, 'rgba(32, 180, 235, 0)');
+        vg.addColorStop(0.68, 'rgba(32, 180, 235, 0.07)');
+        vg.addColorStop(1, 'rgba(42, 215, 255, 0.34)');
+      } else if (model.giantActive || (model.mode === 'detail' && ((model.feverRatio || 0) > 0.01 || (model.levelFlash || 0) > 0.01))) {
+        vg.addColorStop(0, 'rgba(255, 196, 48, 0)');
+        vg.addColorStop(0.70, 'rgba(12, 16, 28, 0.05)');
+        vg.addColorStop(1, 'rgba(255, 178, 36, 0.30)');
+      } else {
+        vg.addColorStop(0, 'rgba(8, 12, 22, 0)');
+        vg.addColorStop(0.68, 'rgba(8, 12, 22, 0.04)');
+        vg.addColorStop(1, model.mode === 'feed' ? 'rgba(6, 10, 18, 0.26)' : 'rgba(6, 10, 18, 0.30)');
+      }
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, width, height);
       ctx.restore();
-      drawFeedHud(model);
-    } else if (model.mode === 'detail') {
-      // v14.1 silky optical radial vignette focusing eye on center arena (zero hard step borders!)
-      ctx.save();
-      const rIn = Math.min(width, height) * 0.36;
-      const rOut = Math.hypot(width, height) * 0.58;
-      const vg = ctx.createRadialGradient(width * 0.5, height * 0.48, rIn, width * 0.5, height * 0.5, rOut);
-      vg.addColorStop(0, 'rgba(8, 12, 22, 0)');
-      vg.addColorStop(0.68, 'rgba(8, 12, 22, 0.04)');
-      vg.addColorStop(1, 'rgba(6, 10, 18, 0.30)');
-      ctx.fillStyle = vg;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
-      drawDetailHud(model);
+      if (model.mode === 'feed') drawFeedHud(model);
+      else drawDetailHud(model);
     }
     hudTex.needsUpdate = true;
   }

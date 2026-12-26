@@ -40,16 +40,26 @@ export function createFeed({ state, stage, audio, view }) {
   function addPopup(wx, wy, wz, text, color = '#ffffff', crit = false, big = false) {
     stage.projectToScreen(_tmpV.set(wx, wy, wz), _proj);
     if (!_proj.visible) return;
-    popups.push({ x: _proj.x, y: _proj.y, vy: -0.095, text, color, crit, big, scale: crit || big ? 1.38 : 1.12, life: 0.65, maxLife: 0.65, alpha: 1 });
-    if (popups.length > 10) popups.shift();
+    let sx = _proj.x + (Math.random() - 0.5) * (big ? 0.036 : 0.056);
+    let sy = _proj.y + (Math.random() - 0.5) * 0.026;
+    for (let i = Math.max(0, popups.length - 5); i < popups.length; i++) {
+      const prev = popups[i];
+      if (Math.abs(prev.x - sx) < 0.055 && Math.abs(prev.y - sy) < 0.032) {
+        sx += (sx >= prev.x ? 1 : -1) * 0.044;
+        sy -= 0.024;
+      }
+    }
+    const vx = (Math.random() - 0.5) * 0.052;
+    popups.push({ x: sx, y: sy, vx, vy: -0.112, text, color, crit, big, scale: crit || big ? 1.38 : 1.12, life: 0.65, maxLife: 0.65, alpha: 1 });
+    if (popups.length > 9) popups.shift();
   }
 
   function spawnEnemy(typeKey, isBoss = false) {
     const world = WORLDS[0];
     const ang = Math.random() * Math.PI * 2;
-    const dist = isBoss ? 6.2 : (4.8 + Math.random() * 4.4);
+    const dist = isBoss ? 6.4 : (5.4 + Math.random() * 4.4);
     const sx = isBoss ? 0 : Math.cos(ang) * dist;
-    const sz = isBoss ? -4.8 : (-0.8 + Math.sin(ang) * dist * 0.75);
+    const sz = isBoss ? -4.9 : (-0.8 + Math.sin(ang) * dist * 0.72);
     const pos = stage.resolveArenaPos(sx, sz, isBoss ? 1.35 : 0.6);
 
     if (isBoss) {
@@ -169,12 +179,12 @@ export function createFeed({ state, stage, audio, view }) {
     stage.setWorld(0);
     stage.setRigMode(true);
     stage.applyHeroSkin(state.equippedSkin);
-    // Show juicy 3D sawblades + 1 wingman drone immediately on Feed first screen!
-    stage.syncOrbitingWeapons(3, false, 1, false);
+    // Showcase crisp sculpted Hero Mecha + 1 sleek wingman drone (no giant yellow sawblade donut washing out Feed!)
+    stage.syncOrbitingWeapons(0, false, 1, false);
     stage.spawnBarrels(BARREL_SPOTS);
 
-    // Pre-populate sunlit courtyard with lively diverse monsters + 1 Boss
-    const initialTypes = ['roller', 'roller', 'roller', 'roller', 'dasher', 'dasher', 'shield', 'mortar', 'roller', 'dasher'];
+    // Pre-populate sunlit courtyard with well-spaced high-contrast monsters + 1 Boss
+    const initialTypes = ['roller', 'roller', 'dasher', 'shield', 'mortar', 'roller', 'dasher'];
     initialTypes.forEach((t) => spawnEnemy(t, false));
     spawnEnemy('boss', true);
     stage.setHeroState(heroX, heroZ, 0, 0, 0, false);
@@ -272,7 +282,7 @@ export function createFeed({ state, stage, audio, view }) {
       heroAimYaw = Math.atan2(-(nearest.x - heroX), -(nearest.z - heroZ));
     }
     stage.setLockTarget(nearest);
-    stage.setHeroState(heroX, heroZ, heroVx, heroVz, heroAimYaw, heroDashT > 0, combo >= 8);
+    stage.setHeroState(heroX, heroZ, heroVx, heroVz, heroAimYaw, heroDashT > 0, false);
 
     // Auto-fire 3-way spread + drone lasers + periodic lightning
     fireCd -= rawDt;
@@ -314,17 +324,7 @@ export function createFeed({ state, stage, audio, view }) {
       if (pts.length > 1) stage.spawnLightningChain(pts, 0xb47bff);
     }
 
-    frostCd -= rawDt;
-    if (frostCd <= 0 && entities.length > 2) {
-      frostCd = 4.2;
-      stage.spawnShockRing(new Vector3(heroX, 0.16, heroZ), 0x52e8ff, 5.2, 0.44);
-      for (const e of entities) {
-        if (!e.dead && Math.hypot(e.x - heroX, e.z - heroZ) < 5.2) {
-          e.frozenTimer = e.isBoss ? 0.55 : 1.15;
-          damageEnemy(e, 22, 0, 0, '#5ce8ff', false);
-        }
-      }
-    }
+    // Skip chalk-washing frost nova spam in Feed so dark obsidian armor textures & contact shadows stay crisp!
     for (const e of entities) {
       if (e.frozenTimer > 0) e.frozenTimer -= rawDt;
     }
@@ -384,12 +384,12 @@ export function createFeed({ state, stage, audio, view }) {
       if (barrelRespawnCd <= 0) stage.spawnBarrels(BARREL_SPOTS);
     }
 
-    // Replenish showcase monsters smoothly so courtyard never empties
+    // Replenish showcase monsters smoothly so courtyard stays crisp and legible
     entities = entities.filter((e) => !e.dead);
     const hasBoss = entities.some((e) => e.isBoss);
     if (!hasBoss) spawnEnemy('boss', true);
     const pool = ['roller', 'roller', 'dasher', 'shield', 'mortar'];
-    while (entities.length < 10) {
+    while (entities.length < 8) {
       spawnEnemy(pool[Math.floor(Math.random() * pool.length)], false);
     }
 
@@ -397,6 +397,7 @@ export function createFeed({ state, stage, audio, view }) {
     for (let i = popups.length - 1; i >= 0; i--) {
       const p = popups[i];
       p.life -= rawDt;
+      p.x += (p.vx || 0) * rawDt;
       p.y += p.vy * rawDt;
       p.scale = Math.max(1.0, (p.scale || 1.0) - rawDt * 1.4);
       p.alpha = Math.max(0, p.life / p.maxLife);
@@ -422,7 +423,7 @@ export function createFeed({ state, stage, audio, view }) {
       mode: 'feed',
       kills,
       combo,
-      feverRatio: combo >= 8 ? 0.9 : 0,
+      feverRatio: 0,
       enemyBars,
       popups,
     };
