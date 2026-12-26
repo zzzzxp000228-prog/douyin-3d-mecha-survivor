@@ -2,10 +2,9 @@
 import {
   ACESFilmicToneMapping, BackSide, CanvasTexture, Color, DirectionalLight,
   HemisphereLight, LinearFilter, Mesh, MeshBasicMaterial, OrthographicCamera,
-  PCFShadowMap, PerspectiveCamera, PlaneGeometry, PMREMGenerator, Scene,
+  PCFShadowMap, PerspectiveCamera, PlaneGeometry, Scene,
   SphereGeometry, SRGBColorSpace, WebGLRenderer,
 } from 'three';
-import { RoomEnvironment } from './vendor/three/examples/jsm/environments/RoomEnvironment.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { centeredBand, drawFittedText, isPointInteractive, resolveSafeRegions } from './safe-layout.js';
 import { getMetaCost, MECH_SKINS, META_UPGRADES, STAGES, SYNERGIES, UPGRADES, WORLDS } from './game-data.js';
@@ -220,29 +219,25 @@ export function createView(canvas) {
   const camera = new PerspectiveCamera(46, 9 / 16, 0.2, 180);
   camera.position.set(0, 10.2, 14.8);
 
-  // RoomEnvironment IBL baked once & PMREMGenerator disposed cleanly
-  const pmrem = new PMREMGenerator(renderer);
-  const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environment = envTex;
-  pmrem.dispose();
-
-  // Cinematic 3-Point Stylized Lighting Rig + Crisp Oblique 1024x1024 PCFShadowMap (warm key vs. cool blue shadow + controlled rim!)
-  const hemi = new HemisphereLight(WORLDS[0].hemiSky, WORLDS[0].hemiGnd, 0.54);
-  const sunLight = new DirectionalLight(WORLDS[0].sunCol, 2.82);
+  // Zero-PMREM Cinema 4-Point Stylized Lighting Rig (eliminates 4s SwiftShader PMREM freeze + perf.three-sync-pmrem warning!)
+  const hemi = new HemisphereLight(WORLDS[0].hemiSky, WORLDS[0].hemiGnd, 0.88);
+  const sunLight = new DirectionalLight(WORLDS[0].sunCol, 2.85);
   sunLight.position.set(16, 14.5, 11.5);
   sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(512, 512);
   sunLight.shadow.camera.near = 1;
-  sunLight.shadow.camera.far = 52;
-  sunLight.shadow.camera.left = -17.5;
-  sunLight.shadow.camera.right = 17.5;
-  sunLight.shadow.camera.top = 17.5;
-  sunLight.shadow.camera.bottom = -17.5;
+  sunLight.shadow.camera.far = 48;
+  sunLight.shadow.camera.left = -12.5;
+  sunLight.shadow.camera.right = 12.5;
+  sunLight.shadow.camera.top = 12.5;
+  sunLight.shadow.camera.bottom = -12.5;
   sunLight.shadow.normalBias = 0.030;
   sunLight.shadow.bias = -0.0003;
-  const rimLight = new DirectionalLight(WORLDS[0].rimCol, 1.12);
+  const fillLight = new DirectionalLight(0xd2e8ff, 0.78);
+  fillLight.position.set(-12, 11, 14);
+  const rimLight = new DirectionalLight(WORLDS[0].rimCol, 1.32);
   rimLight.position.set(-14, 9, -15);
-  scene.add(hemi, sunLight, sunLight.target, rimLight);
+  scene.add(hemi, sunLight, sunLight.target, fillLight, rimLight);
 
   // Persistent Hand-Painted Sunlit Sky Dome (single reusable 256x256 canvas with sun glow & layered clouds, repainted ONLY on world switch!)
   const skyCanvas = document.createElement('canvas');
@@ -603,12 +598,45 @@ export function createView(canvas) {
     drawText(ctx, '星穹机甲 · 元素割草', topBand.cx, safe.top + 24, titleW - 24, 20, {
       font, maxSize: 16, minSize: 12, color: '#fff7e0',
     });
-    drawText(ctx, `已爆清 ${model.kills || 0} 怪 · 点屏瞬移爆清`, topBand.cx, safe.top + 42, titleW - 24, 15, {
+    drawText(ctx, model.kills > 0 ? `已爆清 ${model.kills} 怪 · 点怪/油桶瞬移轰炸` : '点怪/油桶 · 瞬移轰炸', topBand.cx, safe.top + 42, titleW - 20, 15, {
       font, maxSize: 11, minSize: 9, color: '#42ecff',
     });
 
+    // Pulsing diegetic cue directly over the crimson explosive barrel before player's first tap
+    if (model.barrelHint) {
+      const bx = Math.max(66, Math.min(width - 88, model.barrelHint.x * width));
+      const by = Math.max(safe.top + 88, Math.min(height - 200, model.barrelHint.y * height));
+      const p = model.barrelHint.pulse || 0;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 198, 56, ${(0.55 + p * 0.42).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(bx, by + 28, 16 + p * 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      drawPill(ctx, bx - 48, by - 12, 96, 26, {
+        radius: 13, fill: 'rgba(225, 58, 22, 0.92)', stroke: '#ffe878', lineWidth: 1.8, shadow: true,
+      });
+      drawText(ctx, '点油桶引爆!', bx, by + 1, 86, 15, { font, maxSize: 12, minSize: 9, color: '#ffffff' });
+    }
+
+    // Instant tactile screen ripple confirming exact tap point on the 3D battlefield
+    if (model.tapRipple) {
+      const rx = model.tapRipple.x * width;
+      const ry = model.tapRipple.y * height;
+      const prog = Math.max(0, Math.min(1, model.tapRipple.prog || 0));
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - prog);
+      ctx.strokeStyle = model.tapRipple.color || '#38f6ff';
+      ctx.lineWidth = Math.max(1.5, 4.2 * (1 - prog));
+      ctx.beginPath();
+      ctx.arc(rx, ry, 14 + prog * 36, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // Feed live combo badge when player bursts a big cluster
-    if ((model.combo || 0) >= 3) {
+    if ((model.combo || 0) >= 2) {
       const cy = safe.top + 60;
       drawPill(ctx, topBand.cx - 56, cy, 112, 26, {
         radius: 13, fill: '#ff7a18', lipColor: '#b83606', stroke: '#fff2b8', lineWidth: 1.6, gloss: true, shadow: true,
@@ -625,12 +653,12 @@ export function createView(canvas) {
     const tapY = ctaY - tapH - 10;
     const ctaBand = centeredBand(tapY - 4, ctaY + ctaH + 4, regions);
 
-    // Subtle tap-nova quick pill right above primary CTA
-    const tapW = Math.min(196, Math.max(146, ctaBand.width * 0.82));
+    // Full-arena elemental ultimate single-tap pill right above primary CTA
+    const tapW = Math.min(220, Math.max(166, ctaBand.width * 0.88));
     drawPill(ctx, ctaBand.cx - tapW / 2, tapY, tapW, tapH, {
-      radius: 22, fill: 'rgba(16, 32, 56, 0.78)', stroke: '#38e8ff', gloss: true, shadow: true,
+      radius: 22, fill: 'rgba(16, 32, 56, 0.84)', stroke: '#38e8ff', gloss: true, shadow: true,
     });
-    drawText(ctx, '点击战场 · 瞬移雷爆', ctaBand.cx, tapY + tapH / 2, tapW - 18, 22, {
+    drawText(ctx, '全屏星穹必杀 · 点此释放', ctaBand.cx, tapY + tapH / 2, tapW - 18, 22, {
       font, maxSize: 13, minSize: 10, color: '#d8fbff',
     });
     addHitbox('feed_burst', ctaBand.cx - tapW / 2, tapY, tapW, tapH);
@@ -1585,7 +1613,6 @@ export function createView(canvas) {
     canvas.removeEventListener('webglcontextrestored', onContextRestored);
     skyGeo.dispose(); skyMat.dispose(); skyTex.dispose();
     overlayGeo.dispose(); overlayMat.dispose(); hudTex.dispose();
-    envTex.dispose();
     renderer.dispose();
   }
 

@@ -361,7 +361,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     barrelHealCd = 0;
     level = 1;
     xp = 0;
-    xpNeed = 108;
+    xpNeed = 136;
     kills = 0;
     combo = 0;
     comboTimer = 0;
@@ -560,7 +560,8 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     const dailyInc = isDaily && dailyMutator?.id === 'glass_cannon' ? 1.40 : 1.0;
     const finalDmg = Math.max(2, Math.round(amount * dmgReduction * giantReduction * dailyInc));
     runDamageTaken += finalDmg;
-    heroHp = Math.max(0, heroHp - finalDmg);
+    const minOpeningHp = (stageNum === 1 && !isEndless && !isDaily && runElapsed < 6.5) ? 24 : 0;
+    heroHp = Math.max(minOpeningHp, heroHp - finalDmg);
     invulnT = 0.40;
     hitFlash = 1.0;
     combo = 0;
@@ -2089,7 +2090,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       audio.play('shell_clink', 0.40, 0.92 + xpChimeStreak * 0.055);
     }
 
-    if (xp >= xpNeed && overlay === null && bossWinTimer <= 0 && !runEnded && runElapsed >= (level === 1 ? 5.2 : 4.0)) {
+    if (xp >= xpNeed && overlay === null && bossWinTimer <= 0 && !runEnded && runElapsed >= (level === 1 ? 7.5 : 4.0)) {
       xp -= xpNeed;
       level += 1;
       xpNeed = Math.round(108 + level * 36);

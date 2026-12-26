@@ -4,6 +4,8 @@ import { ENEMIES, WORLDS } from '../game-data.js';
 
 const _proj = { x: 0.5, y: 0.5, visible: false };
 const _tmpV = new Vector3();
+const _rayOrigin = new Vector3();
+const _rayDir = new Vector3();
 
 const BARREL_SPOTS = [
   { x: -3.2, z: -1.4 },
@@ -11,7 +13,7 @@ const BARREL_SPOTS = [
   { x:  0.2, z: -5.2 },
 ];
 
-export function createFeed({ state, stage, audio, view }) {
+export function createFeed({ state, stage, audio, view, refreshHud }) {
   let mounted = false;
   let elapsed = 0;
   let nextId = 1;
@@ -22,20 +24,24 @@ export function createFeed({ state, stage, audio, view }) {
   let comboTimer = 0;
   let magnetPulseT = 0;
   let heroX = 0;
-  let heroZ = 4.2;
+  let heroZ = 3.8;
   let heroVx = 0;
   let heroVz = 0;
+  let heroAnchorX = 0;
+  let heroAnchorZ = 3.4;
+  let heroHoldT = 0;
   let heroAimYaw = 0;
   let heroDashT = 0;
   let heroDashVx = 0;
   let heroDashVz = 0;
   let fireCd = 0;
-  let lightCd = 1.6;
-  let frostCd = 3.2;
-  let droneCd = 0.7;
+  let droneCd = 1.2;
   let barrelRespawnCd = 0;
   let downPos = null;
   let activePointer = null;
+  let hasTapped = false;
+  let tapSkillIdx = 0;
+  let tapRipple = null;
 
   function addPopup(wx, wy, wz, text, color = '#ffffff', crit = false, big = false) {
     stage.projectToScreen(_tmpV.set(wx, wy, wz), _proj);
@@ -120,49 +126,154 @@ export function createFeed({ state, stage, audio, view }) {
     }
   }
 
-  function triggerTapBurst() {
+  function raycastGround(uv) {
+    if (!uv || !view.camera) return null;
+    const ndcX = uv.x * 2 - 1;
+    const ndcY = -(uv.y * 2 - 1);
+    _rayOrigin.copy(view.camera.position);
+    _rayDir.set(ndcX, ndcY, 0.5).unproject(view.camera).sub(_rayOrigin).normalize();
+    if (Math.abs(_rayDir.y) < 0.001) return null;
+    const tHit = (0.2 - _rayOrigin.y) / _rayDir.y;
+    if (tHit <= 0 || tHit > 90) return null;
+    const wx = _rayOrigin.x + _rayDir.x * tHit;
+    const wz = _rayOrigin.z + _rayDir.z * tHit;
+    return stage.resolveArenaPos(
+      Math.max(-9.5, Math.min(9.5, wx)),
+      Math.max(-8.5, Math.min(7.5, wz)),
+      0.7,
+    );
+  }
+
+  function triggerTapBurst(uv = null, fullUlt = false) {
+    hasTapped = true;
     audio.unlock();
-    audio.play('skill_emp', 0.70);
+    audio.play(fullUlt ? 'boss_explode' : 'skill_emp', 0.72);
     audio.vibrate('medium');
 
-    // Find densest enemy cluster or nearest living enemy to dash toward
     const alive = entities.filter((e) => !e.dead);
+    const barrels = stage.getAliveBarrels();
     let tx = 0;
     let tz = -1.2;
-    if (alive.length > 0) {
-      alive.sort((a, b) => Math.hypot(a.x - heroX, a.z - heroZ) - Math.hypot(b.x - heroX, b.z - heroZ));
-      tx = alive[0].x;
-      tz = alive[0].z;
+    let snappedBarrel = null;
+
+    const hitPos = !fullUlt && uv ? raycastGround(uv) : null;
+    if (hitPos) {
+      tx = hitPos.x;
+      tz = hitPos.z;
+      // Generous snap-assist if player tapped a crimson explosive barrel or enemy
+      let bestBD = 2.6;
+      for (const b of barrels) {
+        const d = Math.hypot(b.x - tx, b.z - tz);
+        if (d < bestBD) { bestBD = d; snappedBarrel = b; }
+      }
+      if (snappedBarrel) {
+        tx = snappedBarrel.x;
+        tz = snappedBarrel.z;
+      } else {
+        let bestED = 2.5;
+        let snapE = null;
+        for (const e of alive) {
+          const d = Math.hypot(e.x - tx, e.z - tz);
+          if (d < bestED) { bestED = d; snapE = e; }
+        }
+        if (snapE) { tx = snapE.x; tz = snapE.z; }
+      }
+    } else if (alive.length > 0) {
+      const boss = alive.find((e) => e.isBoss);
+      const tgt = (fullUlt && boss) ? boss : alive.slice().sort((a, b) => Math.hypot(a.x - heroX, a.z - heroZ) - Math.hypot(b.x - heroX, b.z - heroZ))[0];
+      tx = tgt.x;
+      tz = tgt.z;
     }
+
+    // Immediate visual tap confirmation ripple at screen tap or projected world point
+    if (uv) {
+      tapRipple = { x: uv.x, y: uv.y, life: 0.45, maxLife: 0.45, color: snappedBarrel ? '#ff8824' : '#38f6ff' };
+    } else {
+      stage.projectToScreen(_tmpV.set(tx, 0.5, tz), _proj);
+      if (_proj.visible) tapRipple = { x: _proj.x, y: _proj.y, life: 0.48, maxLife: 0.48, color: '#ffe066' };
+    }
+
+    // Dash Hero straight toward the player's clicked point & hold position so movement feels 100% controlled!
     const dx = tx - heroX;
     const dz = tz - heroZ;
     const len = Math.max(0.01, Math.hypot(dx, dz));
-    heroDashT = 0.24;
-    heroDashVx = (dx / len) * 14.5;
-    heroDashVz = (dz / len) * 14.5;
+    const dashDist = Math.min(len, 6.2);
+    const dashDur = Math.max(0.16, Math.min(0.28, dashDist / 20.0));
+    heroDashT = dashDur;
+    heroDashVx = (dx / len) * (dashDist / dashDur);
+    heroDashVz = (dz / len) * (dashDist / dashDur);
+    heroAnchorX = Math.max(-5.8, Math.min(5.8, tx * 0.72));
+    heroAnchorZ = Math.max(-2.6, Math.min(4.8, tz + 1.4));
+    heroHoldT = 3.2;
+    heroAimYaw = Math.atan2(-dx, -dz);
     stage.triggerHeroDashFx();
+    stage.spawnShockRing(new Vector3(tx, 0.14, tz), snappedBarrel ? 0xff7a18 : 0x38f6ff, 3.8, 0.36);
 
-    // Unleash swirling Black Hole Vortex + chain lightning + meteor slam on showcase mobs!
-    stage.spawnBlackHole(tx, tz, 1.05, 11.0);
-    const chainPts = [new Vector3(heroX, 1.0, heroZ)];
-    const targets = alive.slice(0, 5);
-    for (const e of targets) {
-      chainPts.push(new Vector3(e.x, e.isBoss ? 1.5 : 0.8, e.z));
-      const ex = e.x - heroX;
-      const ez = e.z - heroZ;
-      const el = Math.max(0.01, Math.hypot(ex, ez));
-      damageEnemy(e, 72, (ex / el) * 0.45, (ez / el) * 0.45, '#ffe066', true);
-    }
-    if (chainPts.length > 1) stage.spawnLightningChain(chainPts, 0x38f0ff);
-    stage.spawnMeteorStrike(tx, tz);
-    magnetPulseT = 1.6;
-    const chained = stage.detonateBarrelNear(tx, tz, 5.4);
+    // Check direct or nearby barrel detonation right at tap spot
+    const chained = stage.detonateBarrelNear(tx, tz, fullUlt ? 6.5 : 3.4);
     for (const ch of chained) {
       for (const e of entities) {
-        if (!e.dead && Math.hypot(e.x - ch.x, e.z - ch.z) < 5.2) damageEnemy(e, 95, 0, 0, '#ff8824', true);
+        if (!e.dead && Math.hypot(e.x - ch.x, e.z - ch.z) < 5.6) {
+          damageEnemy(e, 115, (e.x - ch.x) * 0.25, (e.z - ch.z) * 0.25, '#ff8824', true);
+        }
       }
     }
-    addPopup(tx, 2.0, tz, '黑洞雷火爆清!', '#ffd166', true, true);
+
+    // Sort enemies around the EXACT tap point (tx, tz)
+    const nearTap = alive
+      .filter((e) => !e.dead)
+      .sort((a, b) => Math.hypot(a.x - tx, a.z - tz) - Math.hypot(b.x - tx, b.z - tz));
+
+    if (fullUlt) {
+      // Full-screen triple elemental showcase ultimate!
+      stage.spawnBlackHole(tx, tz, 1.15, 11.5);
+      stage.spawnMeteorStrike(tx, tz);
+      const pts = [new Vector3(heroX, 1.0, heroZ)];
+      for (const e of nearTap.slice(0, 6)) {
+        pts.push(new Vector3(e.x, e.isBoss ? 1.5 : 0.85, e.z));
+        damageEnemy(e, 86, (e.x - tx) * 0.22, (e.z - tz) * 0.22, '#ffe066', true);
+      }
+      if (pts.length > 1) stage.spawnLightningChain(pts, 0x38f0ff);
+      addPopup(tx, 2.1, tz, '黑洞清屏!', '#ffd166', true, true);
+    } else if (chained.length > 0) {
+      stage.spawnMeteorStrike(tx, tz);
+      addPopup(tx, 2.0, tz, '精准引爆!', '#ff8824', true, true);
+    } else {
+      // Cycle 3 distinct, punchy 3D elemental strikes directly on the player's click point!
+      const mode = tapSkillIdx % 3;
+      tapSkillIdx += 1;
+      if (mode === 0) {
+        stage.spawnBlackHole(tx, tz, 1.0, 9.5);
+        for (const e of nearTap) {
+          if (Math.hypot(e.x - tx, e.z - tz) < 5.8) {
+            damageEnemy(e, 68, (tx - e.x) * 0.22, (tz - e.z) * 0.22, '#c888ff', true);
+          }
+        }
+        addPopup(tx, 1.95, tz, '黑洞聚怪!', '#d89eff', true, true);
+      } else if (mode === 1) {
+        stage.spawnMeteorStrike(tx, tz);
+        stage.spawnComicExplosion(tx, 0.45, tz, 1.25, 0xff6b1a);
+        stage.spawnScorchCrater(tx, tz, 2.1);
+        for (const e of nearTap) {
+          if (Math.hypot(e.x - tx, e.z - tz) < 5.4) {
+            damageEnemy(e, 82, (e.x - tx) * 0.30, (e.z - tz) * 0.30, '#ffae2b', true);
+          }
+        }
+        addPopup(tx, 1.95, tz, '陨星轰爆!', '#ffbe38', true, true);
+      } else {
+        const pts = [new Vector3(heroX, 1.0, heroZ), new Vector3(tx, 0.9, tz)];
+        for (const e of nearTap.slice(0, 5)) {
+          if (Math.hypot(e.x - tx, e.z - tz) < 8.5) {
+            pts.push(new Vector3(e.x, e.isBoss ? 1.5 : 0.85, e.z));
+            damageEnemy(e, 74, (e.x - tx) * 0.20, (e.z - tz) * 0.20, '#42f5ff', true);
+          }
+        }
+        stage.spawnLightningChain(pts, 0x38f0ff);
+        addPopup(tx, 1.95, tz, '连锁雷爆!', '#5ce8ff', true, true);
+      }
+    }
+    magnetPulseT = 1.6;
+    refreshHud?.({ immediate: true });
   }
 
   function mount() {
@@ -170,10 +281,19 @@ export function createFeed({ state, stage, audio, view }) {
     elapsed = 0;
     entities = [];
     popups = [];
+    kills = 0;
+    combo = 0;
+    comboTimer = 0;
+    hasTapped = false;
+    tapSkillIdx = 0;
+    tapRipple = null;
     heroX = 0;
-    heroZ = 4.2;
+    heroZ = 3.8;
     heroVx = 0;
     heroVz = 0;
+    heroAnchorX = 0;
+    heroAnchorZ = 3.4;
+    heroHoldT = 0;
     heroDashT = 0;
     stage.clearAllDynamic();
     stage.setWorld(0);
@@ -220,14 +340,14 @@ export function createFeed({ state, stage, audio, view }) {
       return null;
     }
     if (type === 'pointerup') {
-      if (activePointer !== null && event.pointerId !== activePointer) return null;
+      if (activePointer !== null && event.pointerId !== undefined && event.pointerId !== activePointer) return null;
       const start = downPos;
       activePointer = null;
       downPos = null;
       if (start) {
         const sz = view.getSize();
         const distPx = Math.hypot((uv.x - start.x) * sz.width, (uv.y - start.y) * sz.height);
-        if (distPx > 28) return null; // Feed strictly single-tap only!
+        if (distPx > 36) return null; // Feed strictly single-tap only!
       }
       const hit = view.hitTest(uv);
       if (hit && hit.id === 'enter_detail') {
@@ -235,8 +355,12 @@ export function createFeed({ state, stage, audio, view }) {
         audio.play('ui_click', 0.72);
         return 'enter-detail';
       }
-      if ((hit && hit.id === 'feed_burst') || view.isInteractiveUV(uv)) {
-        triggerTapBurst();
+      if (hit && hit.id === 'feed_burst') {
+        triggerTapBurst(null, true);
+        return null;
+      }
+      if (view.isInteractiveUV(uv)) {
+        triggerTapBurst(uv, false);
       }
     }
     return null;
@@ -246,23 +370,28 @@ export function createFeed({ state, stage, audio, view }) {
     if (!mounted) return;
     elapsed += rawDt;
     if (magnetPulseT > 0) magnetPulseT = Math.max(0, magnetPulseT - rawDt);
+    if (heroHoldT > 0) heroHoldT = Math.max(0, heroHoldT - rawDt);
+    if (tapRipple) {
+      tapRipple.life -= rawDt;
+      if (tapRipple.life <= 0) tapRipple = null;
+    }
     if (comboTimer > 0) {
       comboTimer -= rawDt;
       if (comboTimer <= 0) combo = 0;
     }
 
-    // Auto-skate smooth figure-8 orbit around sunlit courtyard center
+    // Hero dashes straight to player's tap anchor and holds alert guard (no auto-skating like a video!)
     if (heroDashT > 0) {
       heroDashT -= rawDt;
       heroVx = heroDashVx;
       heroVz = heroDashVz;
     } else {
-      const targetX = Math.sin(elapsed * 0.72) * 4.4;
-      const targetZ = 2.6 + Math.cos(elapsed * 1.12) * 2.4;
+      const targetX = heroHoldT > 0 ? heroAnchorX : Math.sin(elapsed * 0.42) * 1.8;
+      const targetZ = heroHoldT > 0 ? heroAnchorZ : (3.4 + Math.cos(elapsed * 0.55) * 0.65);
       const dx = targetX - heroX;
       const dz = targetZ - heroZ;
       const d = Math.max(0.01, Math.hypot(dx, dz));
-      const spd = Math.min(4.8, d * 2.6);
+      const spd = d < 0.25 ? 0 : Math.min(3.6, d * 2.4);
       heroVx = (dx / d) * spd;
       heroVz = (dz / d) * spd;
     }
@@ -270,7 +399,7 @@ export function createFeed({ state, stage, audio, view }) {
     heroX = nextPos.x;
     heroZ = nextPos.z;
 
-    // Pick nearest enemy to aim & shoot 3-way cyan plasma spread
+    // Pick nearest enemy to aim & fire light suppressive shots (leaves real kills & blasts to player's taps!)
     let nearest = null;
     let bestD = 999;
     for (const e of entities) {
@@ -278,53 +407,33 @@ export function createFeed({ state, stage, audio, view }) {
       const d = Math.hypot(e.x - heroX, e.z - heroZ);
       if (d < bestD) { bestD = d; nearest = e; }
     }
-    if (nearest) {
+    if (nearest && heroDashT <= 0) {
       heroAimYaw = Math.atan2(-(nearest.x - heroX), -(nearest.z - heroZ));
     }
     stage.setLockTarget(nearest);
     stage.setHeroState(heroX, heroZ, heroVx, heroVz, heroAimYaw, heroDashT > 0, false);
 
-    // Auto-fire 3-way spread + drone lasers + periodic lightning
     fireCd -= rawDt;
     if (nearest && fireCd <= 0) {
-      fireCd = 0.30;
-      const baseDirX = (nearest.x - heroX) / Math.max(0.01, bestD);
-      const baseDirZ = (nearest.z - heroZ) / Math.max(0.01, bestD);
-      const baseAng = Math.atan2(baseDirZ, baseDirX);
-      for (const off of [-0.16, 0, 0.16]) {
-        const ax = Math.cos(baseAng + off);
-        const az = Math.sin(baseAng + off);
-        stage.spawnPlayerBolt(new Vector3(heroX + ax * 0.8, 0.92, heroZ + az * 0.8), ax, az, 19.5, 22, 0x28eeff, 0, 1.0, false);
-      }
-      stage.triggerHeroShot(0x28eeff, 0.85);
+      fireCd = 0.58;
+      const ax = (nearest.x - heroX) / Math.max(0.01, bestD);
+      const az = (nearest.z - heroZ) / Math.max(0.01, bestD);
+      stage.spawnPlayerBolt(new Vector3(heroX + ax * 0.8, 0.92, heroZ + az * 0.8), ax, az, 19.5, 11, 0x28eeff, 0, 0.95, false);
+      stage.triggerHeroShot(0x28eeff, 0.70);
     }
 
     droneCd -= rawDt;
     if (nearest && droneCd <= 0) {
-      droneCd = 0.65;
+      droneCd = 1.45;
       const drones = stage.getDronePositions();
       if (drones.length > 0) {
         const dp = drones[0];
-        stage.spawnTracer(new Vector3(dp.x, dp.y, dp.z), new Vector3(nearest.x, 0.85, nearest.z), 0x42f58d, 0.055, 0.14);
-        damageEnemy(nearest, 16, 0, 0, '#42f58d', false);
+        stage.spawnTracer(new Vector3(dp.x, dp.y, dp.z), new Vector3(nearest.x, 0.85, nearest.z), 0x42f58d, 0.05, 0.14);
+        damageEnemy(nearest, 9, 0, 0, '#42f58d', false);
       }
     }
 
-    lightCd -= rawDt;
-    if (lightCd <= 0 && entities.length > 2) {
-      lightCd = 2.6;
-      const pts = [new Vector3(heroX, 1.0, heroZ)];
-      for (const e of entities) {
-        if (e.dead || pts.length >= 4) continue;
-        if (Math.hypot(e.x - heroX, e.z - heroZ) < 8.5) {
-          pts.push(new Vector3(e.x, 0.9, e.z));
-          damageEnemy(e, 26, 0, 0, '#c699ff', false);
-        }
-      }
-      if (pts.length > 1) stage.spawnLightningChain(pts, 0xb47bff);
-    }
-
-    // Skip chalk-washing frost nova spam in Feed so dark obsidian armor textures & contact shadows stay crisp!
+    // Skip chalk-washing frost nova & auto-lightning in Feed so player taps own all big blasts!
     for (const e of entities) {
       if (e.frozenTimer > 0) e.frozenTimer -= rawDt;
     }
@@ -419,11 +528,23 @@ export function createFeed({ state, stage, audio, view }) {
         });
       }
     }
+    let barrelHint = null;
+    if (!hasTapped) {
+      const bs = stage.getAliveBarrels();
+      const targetB = bs[0] || null;
+      if (targetB) {
+        stage.projectToScreen(_tmpV.set(targetB.x, 1.45, targetB.z), _proj);
+        if (_proj.visible) barrelHint = { x: _proj.x, y: _proj.y, pulse: 0.5 + 0.5 * Math.sin(elapsed * 6.5) };
+      }
+    }
     return {
       mode: 'feed',
       kills,
       combo,
       feverRatio: 0,
+      hasTapped,
+      barrelHint,
+      tapRipple: tapRipple ? { ...tapRipple, prog: 1 - tapRipple.life / tapRipple.maxLife } : null,
       enemyBars,
       popups,
     };
