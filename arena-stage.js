@@ -153,7 +153,7 @@ export function createArenaStage(view) {
   const contactShadowMat = new MeshBasicMaterial({
     map: vfxTex.glow, color: 0x0a0d16, transparent: true, opacity: 0.48, depthWrite: false,
   });
-  function addContactShadow(parent, rx = 0.85, rz = rx, y = 0.024) {
+  function addContactShadow(parent, rx = 0.85, rz = rx, y = 0.041) {
     const sh = new Mesh(geoQuadFlat, contactShadowMat);
     sh.position.y = y;
     sh.scale.set(rx, 1, rz);
@@ -246,13 +246,17 @@ export function createArenaStage(view) {
       if (!o.isMesh || !o.material) return;
       const mn = (o.material.name || '').toLowerCase();
       if (mn.includes('stone')) {
-        // Preserve v12 Cycles-baked hand-painted tex_env_props.jpg when already present!
+        // Preserve v12 Cycles-baked hand-painted tex_env_props.jpg & harmonize to warm sunlit sandstone!
         if (!o.material.map) {
           ensureBoxUV(o.geometry, 0.42);
           o.material.map = templeStoneTex;
         }
-        o.material.roughness = 0.80;
+        o.material.color.setHex(mn.includes('dk') ? 0xcfb492 : 0xebd8bc);
+        o.material.roughness = 0.84;
         o.material.needsUpdate = true;
+      } else if (mn.includes('moss')) {
+        o.material.color.setHex(0x6c9c52);
+        o.material.roughness = 0.88;
       }
     });
   }
@@ -869,7 +873,7 @@ export function createArenaStage(view) {
         const wm = cloneWithUniqueMaterials(byName.Prop_Wall, true, true);
         tintTempleStone(wm);
         wm.position.set(w.x, 0, w.z);
-        addContactShadow(wm, 1.48, 0.88, 0.026);
+        addContactShadow(wm, 1.48, 0.88, 0.041);
         propsGroup.add(wm);
       }
     }
@@ -964,6 +968,12 @@ export function createArenaStage(view) {
       let isFallback = false;
       if (barrelTemplate) {
         mesh = cloneWithUniqueMaterials(barrelTemplate, true, true);
+        mesh.traverse((o) => {
+          if (!o.isMesh || !o.material) return;
+          const mn = (o.material.name || '').toLowerCase();
+          if (mn.includes('barrelred')) o.material.color.setHex(0xf23c28);
+          else if (mn.includes('barrelhaz')) o.material.color.setHex(0xffd034);
+        });
       } else {
         mesh = new Mesh(new CylinderGeometry(0.45, 0.45, 1.1, 12), new MeshStandardMaterial({ color: 0xf23424, roughness: 0.35 }));
         mesh.position.y = 0.55;
@@ -976,7 +986,7 @@ export function createArenaStage(view) {
         map: vfxTex.shock, color: 0xff6b1a, transparent: true, opacity: 0.55, blending: AdditiveBlending, depthWrite: false,
       });
       const ring = new Mesh(geoQuadFlat, ringMat);
-      ring.position.y = 0.032;
+      ring.position.y = 0.044;
       ring.scale.setScalar(0.86);
       g.add(ring);
       barrelGroup.add(g);
@@ -1025,30 +1035,30 @@ export function createArenaStage(view) {
     vfxGroup.add(gSp);
     fxList.push({ type: 'flash', mesh: gSp, mat: gMat, life: 0.18, maxLife: 0.18, baseScale: 2.1 * scale });
 
-    // 2. 6-8 true 3D lit comic cloud spheres (warm glowing orange core -> golden mid -> warm ivory-gray smoke)
-    const cloudCols = [primaryHex, 0xffaa2b, 0xffd278, 0xd8cec2, 0xb8ada2, 0xff6a18, 0xe2d8cc, 0x9c9288];
-    const count = Math.min(8, Math.max(5, Math.round(6 * scale)));
+    // 2. 4-6 crisp 3D lit comic cloud spheres (tighter punchy clusters so Black Hole & characters stay legible!)
+    const cloudCols = [primaryHex, 0xff9a24, 0xffc858, 0xc8beb2, 0x8e847b, 0xff6218];
+    const count = Math.min(6, Math.max(4, Math.round(4.6 * scale)));
     for (let i = 0; i < count; i++) {
       const a = (i / count) * Math.PI * 2 + Math.random() * 0.45;
-      const rad = (0.22 + Math.random() * 0.52) * scale;
+      const rad = (0.20 + Math.random() * 0.46) * scale;
       const isHot = i < 3;
       const cMat = new MeshStandardMaterial({
         color: cloudCols[i % cloudCols.length],
-        emissive: isHot ? primaryHex : 0x261e1a,
-        emissiveIntensity: isHot ? 0.65 : 0.08,
+        emissive: isHot ? primaryHex : 0x221a16,
+        emissiveIntensity: isHot ? 0.55 : 0.06,
         roughness: 0.88,
         metalness: 0.0,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.88,
       });
       const puff = new Mesh(geoComicPuff, cMat);
-      puff.position.set(x + Math.cos(a) * rad, y + 0.22 + Math.random() * 0.45, z + Math.sin(a) * rad);
-      const s0 = (0.45 + Math.random() * 0.35) * scale;
+      puff.position.set(x + Math.cos(a) * rad, y + 0.20 + Math.random() * 0.40, z + Math.sin(a) * rad);
+      const s0 = (0.30 + Math.random() * 0.22) * scale;
       puff.scale.setScalar(s0);
       vfxGroup.add(puff);
       fxList.push({
-        type: 'cloud3d', mesh: puff, mat: cMat, life: 0.38 + Math.random() * 0.22, maxLife: 0.56,
-        vx: Math.cos(a) * 2.2 * scale, vy: 1.9 + Math.random() * 1.5, vz: Math.sin(a) * 2.2 * scale, s0, s1: s0 * 1.85,
+        type: 'cloud3d', mesh: puff, mat: cMat, life: 0.34 + Math.random() * 0.18, maxLife: 0.50,
+        vx: Math.cos(a) * 2.4 * scale, vy: 1.8 + Math.random() * 1.4, vz: Math.sin(a) * 2.4 * scale, s0, s1: s0 * 1.62,
       });
     }
   }
@@ -1117,7 +1127,7 @@ export function createArenaStage(view) {
   heroDome.position.y = 0.04;
   heroDome.scale.setScalar(1.48);
   heroDome.visible = false;
-  addContactShadow(heroGroup, 0.92, 0.92, 0.025);
+  addContactShadow(heroGroup, 0.92, 0.92, 0.041);
   heroGroup.add(heroRing, heroSoftGlow, heroDome);
 
   // Twin Glowing Jetpack Thruster Exhaust Cones + Soft Additive Thruster Blooms
@@ -1335,7 +1345,7 @@ export function createArenaStage(view) {
 
     if (heroRoot) {
       const ghostMat = new MeshBasicMaterial({
-        color: col, transparent: true, opacity: 0.42, blending: AdditiveBlending, depthWrite: false,
+        color: col, transparent: true, opacity: 0.38, depthWrite: false,
       });
       const ghost = heroRoot.clone(true);
       ghost.traverse((o) => {
@@ -1347,18 +1357,18 @@ export function createArenaStage(view) {
           o.visible = false;
         }
       });
-      ghost.position.set(heroX, heroTiltPivot.position.y, heroZ);
+      ghost.position.set(heroX - dirX * 0.58, heroTiltPivot.position.y, heroZ - dirZ * 0.58);
       ghost.scale.copy(heroTiltPivot.scale);
       ghost.rotation.copy(heroTiltPivot.rotation);
       vfxGroup.add(ghost);
-      fxList.push({ type: 'ribbon', mesh: ghost, mat: ghostMat, life: 0.24, maxLife: 0.24 });
+      fxList.push({ type: 'ribbon', mesh: ghost, mat: ghostMat, life: 0.22, maxLife: 0.22 });
     }
     // Sleek 3D speed cone behind dash
     const coneMat = new MeshBasicMaterial({
-      color: col, transparent: true, opacity: 0.56, blending: AdditiveBlending, depthWrite: false,
+      color: col, transparent: true, opacity: 0.36, blending: AdditiveBlending, depthWrite: false,
     });
     const cone = new Mesh(geoTrailCone, coneMat);
-    cone.position.set(heroX - dirX * 0.72, 0.85, heroZ - dirZ * 0.72);
+    cone.position.set(heroX - dirX * 0.85, 0.82, heroZ - dirZ * 0.85);
     cone.rotation.y = Math.atan2(-dirX, -dirZ);
     cone.scale.set(2.4, 2.4, 2.2);
     vfxGroup.add(cone);
@@ -1957,9 +1967,9 @@ export function createArenaStage(view) {
     entity.gaitPhase = (entity.seed || 0) * 6.28;
     entity.displayYaw = entity.yaw || 0;
 
-    // Grounded Contact Shadow under EVERY enemy & Boss (eliminates floating-sticker look!)
+    // Grounded Contact Shadow under EVERY enemy & Boss (cleanly above 0.034m central dais!)
     const shRad = (entity.radius || 0.62) * (entity.isBoss ? 1.45 : 1.25);
-    const cSh = addContactShadow(holder, shRad, shRad, -(entity.hover || 0) + 0.025);
+    const cSh = addContactShadow(holder, shRad, shRad, -(entity.hover || 0) + 0.041);
     entity.contactShadow = cSh;
     if ((entity.maxShield || 0) > 0 && !entity.shieldBroken) {
       const auraMat = new MeshBasicMaterial({
@@ -2094,8 +2104,10 @@ export function createArenaStage(view) {
     entityGroup.remove(entity.holder);
     entity.holder.traverse((o) => {
       if (o.isMesh && o.material) {
-        if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose?.());
-        else o.material.dispose?.();
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (m && m !== contactShadowMat && m !== iceShellMat) m.dispose?.();
+        }
       }
     });
     entity.holder = null;
@@ -2445,7 +2457,7 @@ export function createArenaStage(view) {
       e.holder.rotation.y = e.displayYaw;
 
       if (e.contactShadow) {
-        e.contactShadow.position.y = -((e.hover || 0) + hoverBob + stompBob + jumpY) + 0.025;
+        e.contactShadow.position.y = -((e.hover || 0) + hoverBob + stompBob + jumpY) + 0.041;
       }
 
       if (e.meshRoot) {
@@ -2608,8 +2620,10 @@ export function createArenaStage(view) {
         entityGroup.remove(d.holder);
         d.holder.traverse((o) => {
           if (o.isMesh && o.material) {
-            if (Array.isArray(o.material)) o.material.forEach((m) => m.dispose?.());
-            else o.material.dispose?.();
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) {
+              if (m && m !== contactShadowMat && m !== iceShellMat) m.dispose?.();
+            }
           }
         });
         dyingList.splice(i, 1);
