@@ -8,7 +8,7 @@ import {
 import { RoomEnvironment } from './vendor/three/examples/jsm/environments/RoomEnvironment.js';
 import { pointerToCanvasUV } from './pointer-coordinates.js';
 import { centeredBand, drawFittedText, isPointInteractive, resolveSafeRegions } from './safe-layout.js';
-import { getMetaCost, MECH_SKINS, META_UPGRADES, STAGES, UPGRADES, WORLDS } from './game-data.js';
+import { getMetaCost, MECH_SKINS, META_UPGRADES, STAGES, SYNERGIES, UPGRADES, WORLDS } from './game-data.js';
 
 function roundRectPath(ctx, x, y, w, h, r = 14) {
   const rr = Math.max(0, Math.min(r, w * 0.5, h * 0.5));
@@ -465,6 +465,12 @@ export function createView(canvas) {
         roundRectPath(ctx, hx - bw / 2, hy - bh / 2, bw * ratio, bh, 3.5);
         ctx.fill();
       }
+      // Cyan Wave Shield bar directly above hero HP bar (Phantom skin passive!)
+      if ((model.waveShield || 0) > 0) {
+        ctx.fillStyle = '#5ce8ff';
+        roundRectPath(ctx, hx - bw / 2, hy - bh / 2 - 5, bw, 3.2, 2);
+        ctx.fill();
+      }
       // 2 cyan dash pips directly under HP bar
       const pipW = 24;
       const pipH = 3.5;
@@ -508,12 +514,18 @@ export function createView(canvas) {
       }
     }
 
-    // 4. Screen Edge Feedback Vignette (Red damage / Ice Time-Freeze / Titan Gold / Solar FEVER / Level-up — zero gradient!)
+    // 4. Screen Edge Feedback Vignette (Red damage / White Hit-Stop Flash / Ice Time-Freeze / Titan Gold / Solar FEVER / Level-up — zero gradient!)
     if ((model.hitFlash || 0) > 0.01) {
       ctx.save();
       ctx.strokeStyle = `rgba(255, 42, 64, ${Math.min(0.62, model.hitFlash * 0.65).toFixed(2)})`;
       ctx.lineWidth = 18;
       ctx.strokeRect(4, 4, width - 8, height - 8);
+      ctx.restore();
+    } else if ((model.whiteFlash || 0) > 0.01) {
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${Math.min(0.56, model.whiteFlash * 0.60).toFixed(2)})`;
+      ctx.lineWidth = 14;
+      ctx.strokeRect(3, 3, width - 6, height - 6);
       ctx.restore();
     } else if (model.timeFreezeActive) {
       ctx.save();
@@ -826,26 +838,40 @@ export function createView(canvas) {
     ctx.restore();
     addHitbox('btn_pause', pX - 6, pY - 6, pSize + 12, pSize + 12);
 
-    // Optional Boss Top Bar (ONLY when Boss is alive!)
+    // Optional Boss Top Bar (ONLY when Boss is alive! Includes Golden-Amber Toughness Bar)
     if (model.boss) {
       const bossY = subY + 42;
       const bw = Math.min(286, barW);
       const bx = topBand.cx - bw / 2;
       drawPill(ctx, bx, bossY, bw, 28, {
-        radius: 14, fill: 'rgba(32, 10, 18, 0.86)', stroke: '#ff5252', lineWidth: 2, shadow: true,
+        radius: 14, fill: 'rgba(32, 10, 18, 0.86)', stroke: model.boss.staggered ? '#ffe066' : '#ff5252', lineWidth: 2, shadow: true,
       });
       const br = Math.max(0, Math.min(1, model.boss.hpRatio));
       if (br > 0.01) {
-        drawPill(ctx, bx + 3, bossY + 3, Math.max(12, (bw - 6) * br), 22, { radius: 11, fill: '#ff424c', stroke: 'none', gloss: true });
+        drawPill(ctx, bx + 3, bossY + 3, Math.max(12, (bw - 6) * br), 22, { radius: 11, fill: model.boss.staggered ? '#ff9618' : '#ff424c', stroke: 'none', gloss: true });
       }
       if (model.boss.shieldRatio > 0.01) {
         drawPill(ctx, bx + 6, bossY + 21, (bw - 12) * Math.min(1, model.boss.shieldRatio), 4, {
           radius: 2, fill: '#38e8ff', stroke: 'none',
         });
       }
-      drawText(ctx, `${model.boss.name}  ${Math.ceil(model.boss.hp)}/${model.boss.maxHp}`, topBand.cx, bossY + 13, bw - 20, 18, {
-        font, maxSize: 12, minSize: 9, color: '#ffffff',
+      const bossLabel = model.boss.staggered
+        ? `${model.boss.name} · 破防易伤 ×1.6!`
+        : `${model.boss.name}  ${Math.ceil(model.boss.hp)}/${model.boss.maxHp}`;
+      drawText(ctx, bossLabel, topBand.cx, bossY + 13, bw - 20, 18, {
+        font, maxSize: 12, minSize: 9, color: model.boss.staggered ? '#fff6c4' : '#ffffff',
       });
+      // Golden-Amber Toughness Bar directly underneath Boss HP bar
+      const ty = bossY + 31;
+      drawPill(ctx, bx + 16, ty, bw - 32, 7, {
+        radius: 3.5, fill: 'rgba(14, 20, 34, 0.84)', stroke: 'rgba(255, 209, 102, 0.45)', lineWidth: 1,
+      });
+      const tr = Math.max(0, Math.min(1, model.boss.toughRatio ?? 1));
+      if (tr > 0.01 && !model.boss.staggered) {
+        drawPill(ctx, bx + 17, ty + 1, Math.max(4, (bw - 34) * tr), 5, {
+          radius: 2.5, fill: '#ffbe2b', stroke: 'none',
+        });
+      }
     }
 
     // Subtle Off-Screen Directional Waypoint Chips for 36m Map Toys (Shrine / Supply Pod / Relic Chest)
@@ -958,8 +984,9 @@ export function createView(canvas) {
       ctx.restore();
     }
 
-    // === Overlays (Level-Up 3-Card Draft / Pause Camp Modal / Victory-Defeat Result) ===
+    // === Overlays (Level-Up 3-Card Draft / Gambler's Pact / Pause Camp Modal / Victory-Defeat Result) ===
     if (model.overlay === 'levelup') drawLevelUpOverlay(model);
+    else if (model.overlay === 'pact') drawPactOverlay(model);
     else if (model.overlay === 'camp') drawCampOverlay(model);
     else if (model.overlay === 'result') drawResultOverlay(model);
   }
@@ -1019,15 +1046,15 @@ export function createView(canvas) {
 
       const tx = cardX + 88;
       const tw = cardW - 102;
-      drawText(ctx, ch.name, tx, cy + 23, tw - 72, 22, {
+      drawText(ctx, ch.name, tx, cy + 23, tw - 74, 22, {
         font, maxSize: 17, minSize: 12, color: '#ffffff', align: 'left',
       });
-      const lvLabel = isSuper ? '超武觉醒' : (hasSyn ? '触发羁绊!' : (ch.curLv === 0 ? '新解锁' : `LV.${ch.nextLv}`));
-      drawPill(ctx, cardX + cardW - 78, cy + 11, 64, 22, {
+      const lvLabel = isSuper ? '★超武进化' : (hasSyn ? '激活羁绊!' : (ch.curLv === 0 ? '新解锁' : `LV.${ch.nextLv}`));
+      drawPill(ctx, cardX + cardW - 80, cy + 11, 66, 22, {
         radius: 11, fill: isSuper || hasSyn ? '#ffae2b' : ch.color, stroke: 'none',
       });
-      drawText(ctx, lvLabel, cardX + cardW - 46, cy + 22, 58, 15, {
-        font, maxSize: 11, minSize: 8, color: '#0c1526',
+      drawText(ctx, lvLabel, cardX + cardW - 47, cy + 22, 60, 15, {
+        font, maxSize: 10, minSize: 8, color: '#0c1526',
       });
 
       for (let s = 0; s < ch.maxLv; s++) {
@@ -1037,8 +1064,12 @@ export function createView(canvas) {
         ctx.fill();
       }
       if (hasSyn) {
-        drawText(ctx, `★ 羁绊：${ch.synergyHint}`, tx + 82, cy + 45, tw - 84, 15, {
+        drawText(ctx, `★可激活：${ch.synergyHint}`, tx + 80, cy + 45, tw - 82, 15, {
           font, maxSize: 11, minSize: 8, color: '#ffe066', align: 'left',
+        });
+      } else if (ch.synergyPartner) {
+        drawText(ctx, `搭档：${ch.synergyPartner}`, tx + 80, cy + 45, tw - 82, 14, {
+          font, maxSize: 10, minSize: 8, color: '#8bb4d8', align: 'left',
         });
       }
 
@@ -1065,6 +1096,74 @@ export function createView(canvas) {
       font, maxSize: 14, minSize: 10, color: rerolls > 0 ? '#ffffff' : '#7a8ea8',
     });
     if (rerolls > 0) addHitbox('levelup_reroll', band.cx - rrW / 2, rrY, rrW, 40);
+  }
+
+  // -------------------- Wave 1->2 Risk-Reward Gambler's Pact Overlay --------------------
+  function drawPactOverlay(model) {
+    hitboxes = [];
+    ctx.save();
+    ctx.fillStyle = 'rgba(10, 12, 26, 0.78)';
+    ctx.fillRect(0, 0, width, height);
+    ctx.restore();
+
+    const safe = regions.safe;
+    const band = centeredBand(safe.top + 40, safe.bottom - 30, regions);
+    const cardW = Math.min(324, Math.max(244, band.width));
+    const cardX = band.cx - cardW / 2;
+    const titleY = safe.top + 72;
+
+    drawPill(ctx, band.cx - 126, titleY - 22, 252, 44, {
+      radius: 22, fill: '#b832ff', lipColor: '#6d16a6', stroke: '#f0ccff', lineWidth: 2.4, gloss: true, shadow: true,
+    });
+    drawText(ctx, '★ 赌徒契约 · 风险抉择 ★', band.cx, titleY, 232, 26, {
+      font, maxSize: 17, minSize: 12, color: '#ffffff',
+    });
+
+    const opts = [
+      {
+        id: 'pact_a', title: '血祭进化', tag: '高风险',
+        desc: '献祭 30% 当前生命（至少保留15血）',
+        reward: '立即随机 2 项武器 +1 级!',
+        fill: 'rgba(54, 16, 28, 0.95)', stroke: '#ff5268', tagBg: '#ff5268',
+      },
+      {
+        id: 'pact_b', title: '狂潮豪赌', tag: '暴富流',
+        desc: '立刻空降 6 名额外追兵',
+        reward: '掉落黄金宝箱 + 本局金币 +30%!',
+        fill: 'rgba(46, 30, 12, 0.95)', stroke: '#ffd166', tagBg: '#ffae2b',
+      },
+    ];
+    const cardH = 112;
+    const startY = titleY + 42;
+    for (let i = 0; i < opts.length; i++) {
+      const o = opts[i];
+      const cy = startY + i * (cardH + 14);
+      drawPill(ctx, cardX, cy, cardW, cardH, {
+        radius: 18, fill: o.fill, stroke: o.stroke, lineWidth: 2.6, gloss: true, shadow: true,
+      });
+      drawText(ctx, o.title, cardX + 20, cy + 28, cardW - 110, 24, {
+        font, maxSize: 19, minSize: 13, color: '#ffffff', align: 'left',
+      });
+      drawPill(ctx, cardX + cardW - 82, cy + 16, 66, 24, { radius: 12, fill: o.tagBg, stroke: 'none' });
+      drawText(ctx, o.tag, cardX + cardW - 49, cy + 28, 60, 15, { font, maxSize: 11, minSize: 8, color: '#0c1526' });
+      drawText(ctx, o.desc, cardX + 20, cy + 60, cardW - 36, 18, {
+        font, maxSize: 12, minSize: 9, color: '#d8e4f2', align: 'left',
+      });
+      drawText(ctx, `收益：${o.reward}`, cardX + 20, cy + 88, cardW - 36, 20, {
+        font, maxSize: 13, minSize: 10, color: '#ffe066', align: 'left',
+      });
+      addHitbox(o.id, cardX, cy, cardW, cardH);
+    }
+
+    const skipY = startY + 2 * (cardH + 14) + 8;
+    const skipW = 200;
+    drawPill(ctx, band.cx - skipW / 2, skipY, skipW, 44, {
+      radius: 22, fill: 'rgba(24, 42, 68, 0.90)', stroke: '#42f59b', lineWidth: 1.8, gloss: true,
+    });
+    drawText(ctx, '稳健前行 · 恢复 +20 生命', band.cx, skipY + 22, skipW - 18, 18, {
+      font, maxSize: 13, minSize: 10, color: '#96ffc0',
+    });
+    addHitbox('pact_skip', band.cx - skipW / 2, skipY, skipW, 44);
   }
 
   // -------------------- Pause / Camp Modal (3 Tabs: 9 Stages + Endless / 4 Skins + 6 Meta / 8 Bounties!) --------------------
@@ -1103,15 +1202,16 @@ export function createView(canvas) {
     drawText(ctx, '×', mx + mw - 28, my + 26, 22, 22, { font, maxSize: 20, minSize: 14, color: '#ffffff' });
     addHitbox('camp_resume', mx + mw - 48, my + 6, 40, 40);
 
-    // 3 Crisp Tabs: 选关 / 强化 / 悬赏领金
+    // 4 Crisp Tabs: 出征 / 强化 / 悬赏 / 图鉴
     const tabY = my + 50;
-    const tabGap = 8;
-    const tabW = (mw - 24 - tabGap * 2) / 3;
+    const tabGap = 6;
+    const tabW = (mw - 24 - tabGap * 3) / 4;
     const activeTab = model.campTab || 'stages';
     const tabs = [
-      { id: 'stages', label: '9关出征' },
-      { id: 'upgrades', label: '机甲强化' },
-      { id: 'bounties', label: (model.unclaimedCount || 0) > 0 ? `悬赏(${model.unclaimedCount})` : '悬赏领金' },
+      { id: 'stages', label: '出征' },
+      { id: 'upgrades', label: '强化' },
+      { id: 'bounties', label: (model.unclaimedCount || 0) > 0 ? `悬赏(${model.unclaimedCount})` : '悬赏' },
+      { id: 'codex', label: '图鉴' },
     ];
     tabs.forEach((tb, idx) => {
       const tx = mx + 12 + idx * (tabW + tabGap);
@@ -1123,8 +1223,8 @@ export function createView(canvas) {
         stroke: on ? '#ffffff' : (hasDot ? '#ffd166' : 'rgba(255,255,255,0.2)'),
         gloss: on,
       });
-      drawText(ctx, tb.label, tx + tabW / 2, tabY + 16, tabW - 10, 16, {
-        font, maxSize: 12, minSize: 9, color: on ? '#0b1424' : (hasDot ? '#ffe066' : '#b8cbe0'),
+      drawText(ctx, tb.label, tx + tabW / 2, tabY + 16, tabW - 8, 16, {
+        font, maxSize: 12, minSize: 8, color: on ? '#0b1424' : (hasDot ? '#ffe066' : '#b8cbe0'),
       });
       addHitbox(`camp_tab_${tb.id}`, tx, tabY, tabW, 32);
     });
@@ -1137,9 +1237,9 @@ export function createView(canvas) {
       // 9 Main Stages in clean 3x3 grid!
       const cols = 3;
       const gx = 7;
-      const gy = 8;
+      const gy = 7;
       const cw = (mw - 24 - gx * 2) / cols;
-      const ch = Math.min(76, Math.floor((contentH - 68 - gy * 2) / 3));
+      const ch = Math.min(68, Math.floor((contentH - 96 - gy * 2) / 3));
       const bestStage = model.bestStage || 1;
       const ranks = model.stageRanks || {};
       for (let i = 0; i < STAGES.length; i++) {
@@ -1149,7 +1249,7 @@ export function createView(canvas) {
         const sx = mx + 12 + col * (cw + gx);
         const sy = contentTop + row * (ch + gy);
         const unlocked = st.num <= bestStage;
-        const active = !model.isEndless && model.stageNum === st.num;
+        const active = !model.isEndless && !model.isDaily && model.stageNum === st.num;
         const w = WORLDS[st.worldId] || WORLDS[0];
         const rank = ranks[st.num];
         const bt = model.bestTimes?.[st.num];
@@ -1159,35 +1259,61 @@ export function createView(canvas) {
           stroke: active ? '#38f0ff' : (unlocked ? w.accent : 'rgba(255,255,255,0.14)'),
           lineWidth: active ? 2.2 : 1.4,
         });
-        drawText(ctx, st.name, sx + cw / 2, sy + ch * 0.34, cw - 8, 18, {
+        drawText(ctx, st.name, sx + cw / 2, sy + ch * 0.34, cw - 8, 17, {
           font, maxSize: 12, minSize: 8, color: unlocked ? '#ffffff' : '#6c7c94',
         });
         const subTxt = active ? '作战中' : (rank ? (bt ? `${rank} · ${Math.round(bt)}s` : `评级 ${rank}`) : (unlocked ? `+${st.rewardCoins}金` : '未解锁'));
-        drawText(ctx, subTxt, sx + cw / 2, sy + ch * 0.72, cw - 8, 15, {
+        drawText(ctx, subTxt, sx + cw / 2, sy + ch * 0.72, cw - 8, 14, {
           font, maxSize: 10, minSize: 8, color: active ? '#42f59b' : (rank ? '#ffe066' : (unlocked ? '#ffd166' : '#586880')),
         });
         if (unlocked) addHitbox(`camp_stage_${st.num}`, sx, sy, cw, ch, st.num);
       }
 
-      // Endless Survival + Local Personal Records wide golden card
+      // Side-by-side: Endless Survival + Daily Mutator Challenge!
       const ey = contentTop + 3 * (ch + gy) + 4;
-      const eh = Math.min(62, Math.max(48, my + mh - bottomAreaH - ey - 6));
-      drawPill(ctx, mx + 12, ey, mw - 24, eh, {
-        radius: 15,
+      const eh = 56;
+      const halfCardW = (mw - 24 - 8) / 2;
+      drawPill(ctx, mx + 12, ey, halfCardW, eh, {
+        radius: 14,
         fill: model.isEndless ? 'rgba(255, 168, 36, 0.30)' : 'rgba(255, 140, 32, 0.14)',
-        stroke: '#ffae2b', lineWidth: 2, gloss: true,
+        stroke: '#ffae2b', lineWidth: 1.8, gloss: true,
       });
-      drawText(ctx, `无尽狂潮 · 最高第 ${model.bestEndless || 0} 层`, mx + mw / 2, ey + eh * 0.34, mw - 40, 19, {
-        font, maxSize: 14, minSize: 10, color: '#ffe598',
+      drawText(ctx, '无尽狂潮', mx + 12 + halfCardW / 2, ey + 18, halfCardW - 10, 17, {
+        font, maxSize: 13, minSize: 9, color: '#ffe598',
       });
-      drawText(ctx, `战绩榜 最高分 ${model.bestScore || 0} · 无伤 ${model.noHitClears || 0} · 极速 ${model.speedClears || 0}`, mx + mw / 2, ey + eh * 0.72, mw - 30, 15, {
+      drawText(ctx, `最高第 ${model.bestEndless || 0} 层`, mx + 12 + halfCardW / 2, ey + 39, halfCardW - 10, 14, {
         font, maxSize: 10, minSize: 8, color: '#ffffff',
       });
-      addHitbox('camp_endless', mx + 12, ey, mw - 24, eh);
+      addHitbox('camp_endless', mx + 12, ey, halfCardW, eh);
+
+      const dm = model.dailyMutator;
+      const dx = mx + 20 + halfCardW;
+      drawPill(ctx, dx, ey, halfCardW, eh, {
+        radius: 14,
+        fill: model.isDaily ? 'rgba(184, 50, 255, 0.32)' : 'rgba(184, 50, 255, 0.16)',
+        stroke: dm?.color || '#d699ff', lineWidth: 1.8, gloss: true,
+      });
+      drawText(ctx, `每日·${dm ? dm.name : '词缀挑战'}`, dx + halfCardW / 2, ey + 18, halfCardW - 10, 17, {
+        font, maxSize: 12, minSize: 8, color: dm?.color || '#f0ccff',
+      });
+      drawText(ctx, model.dailyClearedToday ? '今日已通 · 可复战' : `首通 +${dm ? dm.reward : 260}金`, dx + halfCardW / 2, ey + 39, halfCardW - 10, 14, {
+        font, maxSize: 10, minSize: 8, color: model.dailyClearedToday ? '#42f59b' : '#ffd166',
+      });
+      addHitbox('camp_daily', dx, ey, halfCardW, eh);
+
+      // Compact Personal Records strip underneath
+      const recY = ey + eh + 6;
+      const recH = Math.max(22, Math.min(28, my + mh - bottomAreaH - recY - 4));
+      drawPill(ctx, mx + 12, recY, mw - 24, recH, {
+        radius: 11, fill: 'rgba(255,255,255,0.06)', stroke: 'rgba(255,255,255,0.14)', lineWidth: 1,
+      });
+      drawText(ctx, `战绩 最高分 ${model.bestScore || 0} · 无伤 ${model.noHitClears || 0} · 极速 ${model.speedClears || 0}`, mx + mw / 2, recY + recH / 2, mw - 34, 15, {
+        font, maxSize: 10, minSize: 8, color: '#cde0f5',
+      });
     } else if (activeTab === 'upgrades') {
-      // 4 Mecha Skins row on top
+      // 4 Mecha Skins row on top (with unique passives!)
       const sw = (mw - 24 - 18) / 4;
-      const sh = 70;
+      const sh = 74;
       for (let i = 0; i < MECH_SKINS.length; i++) {
         const sk = MECH_SKINS[i];
         const sx = mx + 12 + i * (sw + 6);
@@ -1199,10 +1325,10 @@ export function createView(canvas) {
           stroke: eq ? '#38f0ff' : sk.accent,
           lineWidth: eq ? 2.2 : 1.3,
         });
-        drawText(ctx, sk.name, sx + sw / 2, contentTop + 16, sw - 6, 16, { font, maxSize: 11, minSize: 8, color: '#ffffff' });
-        drawText(ctx, sk.desc, sx + sw / 2, contentTop + 37, sw - 6, 20, { font, maxSize: 9, minSize: 7, maxLines: 2, color: '#b8d0e8' });
+        drawText(ctx, sk.name, sx + sw / 2, contentTop + 15, sw - 6, 15, { font, maxSize: 11, minSize: 8, color: '#ffffff' });
+        drawText(ctx, sk.desc, sx + sw / 2, contentTop + 37, sw - 6, 22, { font, maxSize: 9, minSize: 7, maxLines: 2, color: '#b8d0e8' });
         const btnTxt = eq ? '已出战' : (owned ? '换装' : `${sk.cost}金`);
-        drawText(ctx, btnTxt, sx + sw / 2, contentTop + 58, sw - 6, 14, {
+        drawText(ctx, btnTxt, sx + sw / 2, contentTop + 61, sw - 6, 14, {
           font, maxSize: 10, minSize: 8, color: eq ? '#42f59b' : '#ffd166',
         });
         addHitbox(`camp_skin_${sk.id}`, sx, contentTop, sw, sh, sk.id);
@@ -1210,7 +1336,7 @@ export function createView(canvas) {
 
       // 6 Permanent Meta Upgrade Rows
       const listTop = contentTop + sh + 8;
-      const rowH = Math.min(43, Math.floor((contentH - sh - 24) / 6));
+      const rowH = Math.min(42, Math.floor((contentH - sh - 24) / 6));
       for (let i = 0; i < META_UPGRADES.length; i++) {
         const m = META_UPGRADES[i];
         const lv = model.meta?.[m.id] || 0;
@@ -1238,7 +1364,7 @@ export function createView(canvas) {
         });
         if (cost > 0) addHitbox(`camp_meta_${m.id}`, bx - 4, ry, bw + 8, rowH, m.id);
       }
-    } else {
+    } else if (activeTab === 'bounties') {
       // Tab 3: Achievement Bounties (top 6 sorted: claimable first -> in-progress -> claimed!)
       const list = (model.bountyList || []).slice(0, 6);
       const rowH = Math.min(54, Math.floor((contentH - 16) / 6));
@@ -1268,6 +1394,48 @@ export function createView(canvas) {
           font, maxSize: 11, minSize: 8, color: b.ready ? '#082014' : (b.claimed ? '#6c7c94' : '#ffd166'),
         });
         if (b.ready) addHitbox(`camp_claim_${b.id}`, bx - 6, ry, bw + 10, rowH, b.id);
+      }
+    } else {
+      // Tab 4: Codex (4 Synergy Recipes + 3 World Boss Skills & Stagger Guide!)
+      drawText(ctx, '★ 4 大双武器羁绊 + 满级超武配方', mx + 18, contentTop + 10, mw - 36, 16, {
+        font, maxSize: 12, minSize: 9, color: '#ffe066', align: 'left',
+      });
+      const synRowH = 44;
+      for (let i = 0; i < SYNERGIES.length; i++) {
+        const s = SYNERGIES[i];
+        const u1 = UPGRADES.find((u) => u.id === s.pair[0]);
+        const u2 = UPGRADES.find((u) => u.id === s.pair[1]);
+        const ry = contentTop + 22 + i * (synRowH + 5);
+        drawPill(ctx, mx + 12, ry, mw - 24, synRowH, {
+          radius: 11, fill: 'rgba(255,255,255,0.06)', stroke: s.color || '#ffd166', lineWidth: 1.3,
+        });
+        drawText(ctx, `${s.name} = ${u1?.name || s.pair[0]} + ${u2?.name || s.pair[1]}`, mx + 22, ry + 14, mw - 44, 15, {
+          font, maxSize: 11, minSize: 8, color: s.color || '#ffe066', align: 'left',
+        });
+        drawText(ctx, s.desc || '羁绊激活且武器LV.5解锁超武进化', mx + 22, ry + 32, mw - 44, 14, {
+          font, maxSize: 10, minSize: 8, color: '#cde0f5', align: 'left',
+        });
+      }
+
+      const bossTop = contentTop + 22 + SYNERGIES.length * (synRowH + 5) + 6;
+      drawText(ctx, '★ 3 大世界 BOSS 专属技与破防技巧', mx + 18, bossTop + 8, mw - 36, 15, {
+        font, maxSize: 12, minSize: 9, color: '#ff8866', align: 'left',
+      });
+      const bossTips = [
+        { name: '熔核巨角霸王', skill: '烈焰激光横扫 · 侧向冲刺可躲', color: '#22d9ff' },
+        { name: '赤炎炼狱魔像', skill: '岩浆柱墙喷发 · 远离红圈横排', color: '#ff7a2b' },
+        { name: '冰冠星穹泰坦', skill: '冰霜暴风雪 · 弹射/爆桶/斩弹快速破韧', color: '#42f5ff' },
+      ];
+      const bRowH = Math.min(38, Math.max(30, Math.floor((my + mh - bottomAreaH - bossTop - 26) / 3)));
+      for (let i = 0; i < bossTips.length; i++) {
+        const bt = bossTips[i];
+        const ry = bossTop + 20 + i * (bRowH + 4);
+        drawPill(ctx, mx + 12, ry, mw - 24, bRowH, {
+          radius: 10, fill: 'rgba(255,255,255,0.05)', stroke: 'rgba(255,255,255,0.14)', lineWidth: 1.1,
+        });
+        drawText(ctx, `${bt.name}：${bt.skill}`, mx + 20, ry + bRowH / 2, mw - 40, 15, {
+          font, maxSize: 10, minSize: 8, color: bt.color, align: 'left',
+        });
       }
     }
 
@@ -1314,6 +1482,7 @@ export function createView(canvas) {
       font, maxSize: 21, minSize: 14, color: win ? '#ffe066' : '#ff6b78',
     });
     const tags = [];
+    if (model.dailyFirstClearBonus) tags.push('每日首通 +260金!');
     if (model.resultNoHit) tags.push('无伤通关');
     if (model.resultSpeedClear) tags.push('极速通关');
     if (model.resultNewRecord) tags.push('新纪录!');
@@ -1321,12 +1490,13 @@ export function createView(canvas) {
       ? `${model.stageName || ''} · ${tags.join(' / ')}`
       : `${model.stageName || ''} · 激活 ${model.synergyCount || 0} 羁绊`;
     drawText(ctx, subLine, band.cx, cy + 72, cw - 28, 18, {
-      font, maxSize: 13, minSize: 10, color: tags.length > 0 ? '#42f59b' : '#9ed8ff',
+      font, maxSize: 13, minSize: 9, color: tags.length > 0 ? '#42f59b' : '#9ed8ff',
     });
 
+    const evoTxt = (model.evolvedCount || 0) > 0 ? ` · 超武 ${model.evolvedCount}` : '';
     const stats = [
       `击杀怪潮：${model.kills || 0} · 耗时 ${model.resultTime || 0}s`,
-      `局内进化：LV.${model.level || 1} · 激活 ${model.synergyCount || 0} 羁绊`,
+      `局内进化：LV.${model.level || 1} · 羁绊 ${model.synergyCount || 0}${evoTxt}`,
       `收获金币：+${model.runCoins || 0}`,
     ];
     stats.forEach((line, i) => {

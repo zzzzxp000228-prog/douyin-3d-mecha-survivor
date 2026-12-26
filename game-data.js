@@ -76,20 +76,30 @@ export const MECH_SKINS = [
   {
     id: 'vanguard',
     name: '星穹游侠',
-    desc: '双臂脉冲 · 均衡机动',
+    desc: '伤+10% · 必杀+15%',
+    passiveName: '星穹谐振',
+    passiveDesc: '全元素伤害+10%，必杀充能+15%',
     cost: 0,
     primary: 0xf2f7ff,
     secondary: 0x2072fa,
     glow: 0x14e8ff,
     accent: '#22e5ff',
-    bonusAtk: 1.0,
+    bonusAtk: 1.10,
     bonusSpd: 1.0,
+    ultMult: 1.15,
+    dashCdMult: 1.0,
+    parryDmgMult: 1.0,
+    waveShield: 0,
+    pickupMult: 1.0,
+    coinMult: 1.0,
     startUpgrade: null,
   },
   {
     id: 'inferno',
     name: '赤金重装',
-    desc: '+22%伤 · 自带烈焰',
+    desc: '冲刺-20% · 弹反×2',
+    passiveName: '熔核反击',
+    passiveDesc: '冲刺冷却-20%，斩弹伤害翻倍，自带烈焰',
     cost: 320,
     primary: 0xfff0e0,
     secondary: 0xe83828,
@@ -97,12 +107,20 @@ export const MECH_SKINS = [
     accent: '#ff7a2b',
     bonusAtk: 1.22,
     bonusSpd: 1.0,
+    ultMult: 1.0,
+    dashCdMult: 0.80,
+    parryDmgMult: 2.0,
+    waveShield: 0,
+    pickupMult: 1.0,
+    coinMult: 1.0,
     startUpgrade: 'flame_trail',
   },
   {
     id: 'phantom',
     name: '雷霆幻影',
-    desc: '+18%速 · 自带闪电',
+    desc: '每波护盾 · 破盾冰爆',
+    passiveName: '霜雷壁垒',
+    passiveDesc: '每波自带1层护盾，受击免伤并爆发冰环',
     cost: 680,
     primary: 0xeef0ff,
     secondary: 0x7a38ff,
@@ -110,12 +128,20 @@ export const MECH_SKINS = [
     accent: '#b47bff',
     bonusAtk: 1.12,
     bonusSpd: 1.18,
+    ultMult: 1.0,
+    dashCdMult: 1.0,
+    parryDmgMult: 1.0,
+    waveShield: 1,
+    pickupMult: 1.0,
+    coinMult: 1.0,
     startUpgrade: 'lightning',
   },
   {
     id: 'valkyrie',
     name: '苍穹圣骑',
-    desc: '+28%伤 · 自带光刃',
+    desc: '吸星+35% · 金币+25%',
+    passiveName: '黄金猎手',
+    passiveDesc: '吸星范围+35%，金币收益+25%，自带光刃',
     cost: 1180,
     primary: 0xfff9e6,
     secondary: 0xf4b224,
@@ -123,9 +149,74 @@ export const MECH_SKINS = [
     accent: '#ffd166',
     bonusAtk: 1.28,
     bonusSpd: 1.10,
+    ultMult: 1.0,
+    dashCdMult: 1.0,
+    parryDmgMult: 1.0,
+    waveShield: 0,
+    pickupMult: 1.35,
+    coinMult: 1.25,
     startUpgrade: 'sawblades',
   },
 ];
+
+// 5 Rotating Daily Mutator Challenges (seeded by local YYYY-MM-DD date)
+export const DAILY_MUTATORS = [
+  {
+    id: 'barrel_fiesta',
+    name: '爆桶狂欢日',
+    desc: '油桶翻倍快刷 · 爆桶伤害+50%',
+    color: '#ff8824',
+    reward: 260,
+    stageNum: 4,
+  },
+  {
+    id: 'parry_rush',
+    name: '极速弹反日',
+    desc: '冲刺冷却减半 · 斩弹+30%必杀',
+    color: '#38f6ff',
+    reward: 260,
+    stageNum: 5,
+  },
+  {
+    id: 'glass_cannon',
+    name: '玻璃大炮日',
+    desc: '全伤害+60% · 受伤+40%',
+    color: '#ff5268',
+    reward: 260,
+    stageNum: 6,
+  },
+  {
+    id: 'frost_world',
+    name: '极寒冰潮日',
+    desc: '开局LV.2冰环 · 敌移速-15%',
+    color: '#5ce8ff',
+    reward: 260,
+    stageNum: 7,
+  },
+  {
+    id: 'gold_fever',
+    name: '黄金狂潮日',
+    desc: '财宝虫翻倍 · 金币收益×1.5',
+    color: '#ffd166',
+    reward: 260,
+    stageNum: 3,
+  },
+];
+
+export function getTodayDateKey() {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function getTodayDailyMutator() {
+  const key = getTodayDateKey();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return { ...DAILY_MUTATORS[hash % DAILY_MUTATORS.length], dateKey: key };
+}
 
 export const UPGRADES = [
   {

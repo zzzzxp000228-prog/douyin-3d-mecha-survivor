@@ -26,6 +26,7 @@ export function createInitialState() {
     stageRanks: {},
     bestTimes: {},
     leaderboard: [],
+    dailyClearedDate: '',
   };
 }
 
@@ -68,6 +69,7 @@ export function createCloudProgress(state, onMerged) {
       stageRanks: state.stageRanks || {},
       bestTimes: state.bestTimes || {},
       leaderboard: Array.isArray(state.leaderboard) ? state.leaderboard.slice(0, 5) : [],
+      dailyClearedDate: state.dailyClearedDate || '',
     });
   }
 
@@ -120,6 +122,9 @@ export function createCloudProgress(state, onMerged) {
         .filter((r) => r && typeof r.score === 'number')
         .sort((a, b) => b.score - a.score);
       state.leaderboard = merged.slice(0, 5);
+    }
+    if (typeof parsed.dailyClearedDate === 'string' && parsed.dailyClearedDate > (state.dailyClearedDate || '')) {
+      state.dailyClearedDate = parsed.dailyClearedDate;
     }
   }
 
