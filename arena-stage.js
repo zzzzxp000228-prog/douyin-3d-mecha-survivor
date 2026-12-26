@@ -353,12 +353,22 @@ export function createArenaStage(view) {
   islandGroup.add(floorMesh);
 
   const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 4.5, 4.5);
-  const floorNorm = loadTex('assets/models/tex_stone_normal.jpg', false, 4.5, 4.5);
-  const floorRough = loadTex('assets/models/tex_stone_roughness.jpg', false, 4.5, 4.5);
   floorMat.map = floorTex;
-  floorMat.normalMap = floorNorm;
-  floorMat.normalScale.set(0.72, 0.72);
-  floorMat.roughnessMap = floorRough;
+  const floorNorm = texLoader.load('assets/models/tex_stone_normal.jpg', (ntex) => {
+    ntex.wrapS = RepeatWrapping;
+    ntex.wrapT = RepeatWrapping;
+    ntex.repeat.set(4.5, 4.5);
+    floorMat.normalMap = ntex;
+    floorMat.normalScale.set(0.72, 0.72);
+    floorMat.needsUpdate = true;
+  }, undefined, () => {});
+  const floorRough = texLoader.load('assets/models/tex_stone_roughness.jpg', (rtex) => {
+    rtex.wrapS = RepeatWrapping;
+    rtex.wrapT = RepeatWrapping;
+    rtex.repeat.set(4.5, 4.5);
+    floorMat.roughnessMap = rtex;
+    floorMat.needsUpdate = true;
+  }, undefined, () => {});
 
   // 2. Sculpted Floating Island Rim Curb (multi-tier 3D stone border!) + Multi-Tier Rocky Cliff Underbelly
   const rimMat = new MeshStandardMaterial({ map: curbStoneTex, color: 0xcab8a0, metalness: 0.06, roughness: 0.80, envMapIntensity: 0.30 });
@@ -2324,13 +2334,13 @@ export function createArenaStage(view) {
       map: vfxTex.glow, color: 0x48ff42, transparent: true, opacity: 0.56, blending: AdditiveBlending, depthWrite: false,
     });
     const fillM = new Mesh(geoQuadFlat, fillMat);
-    fillM.scale.setScalar(radius * 2.15);
+    fillM.scale.setScalar(radius * 1.12);
     const rimMat = new MeshBasicMaterial({
       map: vfxTex.shock, color: 0x9cff38, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false,
     });
     const rimM = new Mesh(geoQuadFlat, rimMat);
     rimM.position.y = 0.008;
-    rimM.scale.setScalar(radius * 2.05);
+    rimM.scale.setScalar(radius * 1.04);
     g.add(fillM, rimM);
     vfxGroup.add(g);
     poisonPools.push({ mesh: g, fillMat, rimMat, x, z, radius, life, maxLife: life, dmg, tickCd: 0.12 });

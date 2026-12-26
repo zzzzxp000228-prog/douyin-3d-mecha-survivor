@@ -207,6 +207,7 @@ function drawUpgradeIcon(ctx, icon, cx, cy, r, color) {
 
 export function createView(canvas) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.debug.checkShaderErrors = false;
   renderer.autoClear = false;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
@@ -1564,28 +1565,29 @@ export function createView(canvas) {
         font, maxSize: 12, minSize: 9, color: '#5ce8ff',
       });
     } else if (model.mode === 'feed') {
-      // v14 lightweight 4-edge cinematic vignette (above 3D canvas, below HUD text, zero clip/gradient!)
+      // v14.1 silky optical radial vignette (drawn cleanly first before any rgba fill, zero hard step borders!)
       ctx.save();
-      ctx.strokeStyle = 'rgba(8, 12, 22, 0.07)';
-      ctx.lineWidth = 62;
-      ctx.strokeRect(0, 0, width, height);
-      ctx.strokeStyle = 'rgba(8, 12, 22, 0.11)';
-      ctx.lineWidth = 28;
-      ctx.strokeRect(0, 0, width, height);
+      const rIn = Math.min(width, height) * 0.36;
+      const rOut = Math.hypot(width, height) * 0.58;
+      const vg = ctx.createRadialGradient(width * 0.5, height * 0.48, rIn, width * 0.5, height * 0.5, rOut);
+      vg.addColorStop(0, 'rgba(8, 12, 22, 0)');
+      vg.addColorStop(0.68, 'rgba(8, 12, 22, 0.04)');
+      vg.addColorStop(1, 'rgba(6, 10, 18, 0.28)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, width, height);
       ctx.restore();
       drawFeedHud(model);
     } else if (model.mode === 'detail') {
-      // v14 lightweight 4-edge cinematic vignette focusing eye on center arena (strictly zero clip/gradient!)
+      // v14.1 silky optical radial vignette focusing eye on center arena (zero hard step borders!)
       ctx.save();
-      ctx.strokeStyle = 'rgba(8, 12, 22, 0.065)';
-      ctx.lineWidth = 66;
-      ctx.strokeRect(0, 0, width, height);
-      ctx.strokeStyle = 'rgba(8, 12, 22, 0.105)';
-      ctx.lineWidth = 30;
-      ctx.strokeRect(0, 0, width, height);
-      ctx.strokeStyle = 'rgba(6, 10, 18, 0.14)';
-      ctx.lineWidth = 10;
-      ctx.strokeRect(0, 0, width, height);
+      const rIn = Math.min(width, height) * 0.36;
+      const rOut = Math.hypot(width, height) * 0.58;
+      const vg = ctx.createRadialGradient(width * 0.5, height * 0.48, rIn, width * 0.5, height * 0.5, rOut);
+      vg.addColorStop(0, 'rgba(8, 12, 22, 0)');
+      vg.addColorStop(0.68, 'rgba(8, 12, 22, 0.04)');
+      vg.addColorStop(1, 'rgba(6, 10, 18, 0.30)');
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, width, height);
       ctx.restore();
       drawDetailHud(model);
     }

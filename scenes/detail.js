@@ -1085,6 +1085,9 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     stage.clearAllDynamic();
     entities = [];
     popups = [];
+    rollerBombs = [];
+    bossHazards = [];
+    bossBeam = null;
   }
 
   function cancel() {
