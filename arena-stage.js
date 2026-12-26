@@ -516,7 +516,7 @@ export function createArenaStage(view) {
   // v13 Zero-Collision Floor Micro-Details (weathered stone rubble, cracked flagstone accents & moss corners)
   const microRubbleMat = new MeshStandardMaterial({ color: 0xb99d7a, roughness: 0.88, metalness: 0.04 });
   const microMossMat = new MeshStandardMaterial({ color: 0x4d9444, roughness: 0.84, metalness: 0.02 });
-  const microCrackMat = new MeshBasicMaterial({ map: vfxTex.scorch, color: 0x5c4632, transparent: true, opacity: 0.26, depthWrite: false });
+  const microCrackMat = new MeshBasicMaterial({ map: vfxTex.scorch, color: 0x5c4632, transparent: true, opacity: 0.14, depthWrite: false });
   const microSpecs = [
     { x: -13.2, z: -13.6, t: 'rubble', s: 1.0 }, { x:  13.6, z: -12.8, t: 'rubble', s: 1.15 },
     { x: -14.8, z:   8.4, t: 'moss',   s: 1.0 }, { x:  14.4, z:   9.2, t: 'moss',   s: 1.1 },

@@ -888,11 +888,14 @@ export function createView(canvas) {
       }
     }
 
-    // Subtle transient banner (Wave clear / Boss incoming / Multi-kill callout — pinned high in upper HUD band, clear of center combat popups!)
+    // Subtle transient banner (Wave clear / Boss incoming / Multi-kill callout — stays high when no sub-strip, cleanly clears Combo/Fever/Boss strip!)
     if (model.banner && model.banner.alpha > 0.02) {
       ctx.save();
       ctx.globalAlpha = Math.min(1, model.banner.alpha);
-      const banY = safe.top + (model.boss ? 124 : 84 + synOffset);
+      const hasSubStrip = !!(model.activeBuff || (model.feverRatio || 0) > 0.01 || (model.combo || 0) >= 3);
+      const banY = safe.top + (model.boss
+        ? (hasSubStrip ? 158 : 124)
+        : ((hasSubStrip ? 110 : 80) + synOffset));
       const banW = Math.min(238, barW);
       drawPill(ctx, topBand.cx - banW / 2, banY, banW, 30, {
         radius: 15, fill: 'rgba(14, 22, 40, 0.84)', stroke: model.banner.color || '#ffd166', lineWidth: 1.8,
