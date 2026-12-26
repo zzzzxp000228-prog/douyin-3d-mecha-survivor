@@ -13,10 +13,10 @@ const SHRINE_SPOTS = [
   { x:  11.2, z:  5.5 },
 ];
 const BLESSING_LIST = [
-  { id: 'giant',      name: '泰坦巨神化 · 8秒无敌踩怪!', color: '#ffe066', hex: 0xffd138 },
-  { id: 'timefreeze', name: '全图时空停滞 · 6秒斩杀!',   color: '#5ce8ff', hex: 0x38f6ff },
-  { id: 'clone',      name: '星穹全息分身 · 12秒齐射!',  color: '#42f5ff', hex: 0x22eeff },
-  { id: 'jackpot',    name: '黄金狂潮 · 满必杀+120金!',  color: '#ffae2b', hex: 0xffae2b },
+  { id: 'giant',      name: '泰坦巨神化 · 5.5秒霸体减伤!', color: '#ffe066', hex: 0xffd138 },
+  { id: 'timefreeze', name: '全图时空缓滞 · 3.8秒极缓!',   color: '#5ce8ff', hex: 0x38f6ff },
+  { id: 'clone',      name: '星穹全息分身 · 12秒齐射!',    color: '#42f5ff', hex: 0x22eeff },
+  { id: 'jackpot',    name: '黄金狂潮 · 满必杀+120金!',    color: '#ffae2b', hex: 0xffae2b },
 ];
 
 const _proj = { x: 0.5, y: 0.5, visible: false };
@@ -92,7 +92,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
   let dashT = 0;
   let dashDirX = 0;
   let dashDirZ = -1;
-  let ultCharge = 0.65;
+  let ultCharge = 0.15;
+  let rollerBombs = [];
+  let starHealCd = 0;
+  let barrelHealCd = 0;
   let ultMeteors = [];
 
   // Run progression, synergies & roguelike upgrades
@@ -223,9 +226,8 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
   }
 
   function getCritChance() {
-    if (feverTimer > 0) return 1.0;
-    const base = 0.12 + (state.meta?.crit || 0) * 0.05;
-    return base + ((upLv.overdrive || 0) >= 2 ? 0.12 : 0);
+    const base = 0.12 + (state.meta?.crit || 0) * 0.05 + ((upLv.overdrive || 0) >= 2 ? 0.12 : 0);
+    return Math.min(0.95, base + (feverTimer > 0 ? 0.35 : 0));
   }
 
   function getPickupRadius() {
@@ -237,13 +239,13 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
   function getDashCd() {
     const sk = getSkin();
-    const base = (upLv.overdrive || 0) >= 3 ? 2.0 : 2.65;
+    const base = (upLv.overdrive || 0) >= 3 ? 2.65 : 3.45;
     const dailyMult = isDaily && dailyMutator?.id === 'parry_rush' ? 0.50 : 1.0;
     return base * (sk.dashCdMult || 1.0) * dailyMult;
   }
 
   function calcMaxHp() {
-    return 120 + (state.meta?.hp || 0) * 24 + ((upLv.overdrive || 0) >= 5 ? 40 : 0);
+    return 100 + (state.meta?.hp || 0) * 24 + ((upLv.overdrive || 0) >= 5 ? 40 : 0);
   }
 
   function showBanner(text, color = '#ffd166', dur = 1.9) {
@@ -353,7 +355,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     dashCharges = 2;
     dashRegen = 0;
     dashT = 0;
-    ultCharge = 0.65;
+    ultCharge = 0.15;
+    rollerBombs = [];
+    starHealCd = 0;
+    barrelHealCd = 0;
     level = 1;
     xp = 0;
     xpNeed = 108;
@@ -451,27 +456,30 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     let sx = heroX * 0.55;
     let sz = Math.max(-15.5, heroZ - 7.8);
     if (!isBoss) {
+      const earlySafe = stageNum === 1 && runElapsed < 4.5;
       for (let tries = 0; tries < 10; tries++) {
         const ang = Math.random() * Math.PI * 2;
-        const r = 8.4 + Math.random() * 3.6;
+        const r = earlySafe ? (8.5 + Math.random() * 2.5) : (8.4 + Math.random() * 3.6);
         sx = heroX + Math.cos(ang) * r;
         sz = heroZ + Math.sin(ang) * r;
-        if (Math.abs(sx) < 16.8 && Math.abs(sz) < 16.8 && Math.hypot(sx - heroX, sz - heroZ) > 6.2) break;
+        const minDist = earlySafe ? 8.3 : 6.2;
+        if (Math.abs(sx) < 16.8 && Math.abs(sz) < 16.8 && Math.hypot(sx - heroX, sz - heroZ) > minDist) break;
       }
     }
     const pos = stage.resolveArenaPos(sx, sz, isBoss ? 1.4 : 0.6);
 
     if (isBoss) {
       const maxTough = Math.round(stageCfg.bossHp * 0.28);
+      const bossBaseDmg = 28 + (stageCfg.worldId % WORLDS.length) * 5;
       const e = {
         id: nextId++, isBoss: true, role: 'boss', name: world.bossName,
         x: pos.x, z: pos.z, y: 0, yaw: 0, hover: 0,
         hp: stageCfg.bossHp, maxHp: stageCfg.bossHp,
         shield: stageCfg.bossShield, maxShield: stageCfg.bossShield, shieldBroken: false,
         toughness: maxTough, maxToughness: maxTough, staggerTimer: 0,
-        radius: 1.42, baseScale: 1.05, speed: 2.35 * (isDaily && dailyMutator?.id === 'frost_world' ? 0.85 : 1.0), dmg: 24,
+        radius: 1.42, baseScale: 1.05, speed: 2.35 * (isDaily && dailyMutator?.id === 'frost_world' ? 0.85 : 1.0), dmg: bossBaseDmg,
         xp: 120, coins: 45, moveSpeed: 0, seed: Math.random() * 10, dead: false,
-        color: 0xff5a18, stateCd: 2.2, atkIdx: 0,
+        color: 0xff5a18, stateCd: 1.75, atkIdx: 0,
         jumpT: 0.65, jumpDur: 0.65, jumpY: 9.5, skyDrop: true,
         sx: pos.x, sz: pos.z, tx: pos.x, tz: pos.z,
       };
@@ -531,10 +539,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
   }
 
   function damageHero(amount) {
-    if (invulnT > 0 || dashT > 0 || jumpPadT > 0 || giantTimer > 0 || overlay !== null) return;
+    if (invulnT > 0 || dashT > 0 || jumpPadT > 0 || overlay !== null) return;
     if (waveShield > 0) {
       waveShield -= 1;
-      invulnT = 0.85;
+      invulnT = 0.72;
       whiteFlash = 0.55;
       stage.spawnShockRing(new Vector3(heroX, 0.2, heroZ), 0x5ce8ff, 5.6, 0.42);
       audio.play('react_vortex', 0.75, 1.15);
@@ -548,11 +556,12 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       return;
     }
     const dmgReduction = Math.max(0.55, 1 - (state.meta?.armor || 0) * 0.06);
+    const giantReduction = giantTimer > 0 ? 0.35 : 1.0;
     const dailyInc = isDaily && dailyMutator?.id === 'glass_cannon' ? 1.40 : 1.0;
-    const finalDmg = Math.max(3, Math.round(amount * dmgReduction * dailyInc));
+    const finalDmg = Math.max(2, Math.round(amount * dmgReduction * giantReduction * dailyInc));
     runDamageTaken += finalDmg;
     heroHp = Math.max(0, heroHp - finalDmg);
-    invulnT = 0.65;
+    invulnT = 0.40;
     hitFlash = 1.0;
     combo = 0;
     stage.addShake(0.22);
@@ -566,7 +575,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
   function damageEnemy(e, rawDmg, kx = 0, kz = 0, color = '#ffffff', forceCrit = false, freezeSec = 0, noShatter = false, staggerMult = 0.14) {
     if (!e || e.dead) return;
-    const isCrit = forceCrit || Math.random() < getCritChance() || timeFreezeTimer > 0;
+    const isCrit = forceCrit || Math.random() < getCritChance();
     let dmg = rawDmg * (isCrit ? 1.65 : 1.0);
     if (e.isBoss && (e.staggerTimer || 0) > 0) dmg *= 1.60;
     else if (e.vulnTimer > 0 || timeFreezeTimer > 0) dmg *= 1.32;
@@ -585,8 +594,9 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     if (e.isBoss && staggerMult > 0) {
       damageBossToughness(e, rawDmg * staggerMult);
     }
-    if (isCrit && hasSynergy('star_overload')) {
-      heroHp = Math.min(heroMaxHp, heroHp + 2);
+    if (isCrit && hasSynergy('star_overload') && starHealCd <= 0) {
+      starHealCd = 0.45;
+      heroHp = Math.min(heroMaxHp, heroHp + 1);
     }
     if (freezeSec > 0) {
       e.frozenTimer = Math.max(e.frozenTimer || 0, e.isBoss ? freezeSec * 0.45 : freezeSec);
@@ -605,6 +615,12 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       st.totalKills += 1;
       if (combo > st.maxCombo) st.maxCombo = combo;
 
+      // v14 Roller death self-destruct: 0.55s flashing red telegraph ring (r=2.2m), deals 16 dmg!
+      if (e.role === 'swarm') {
+        rollerBombs.push({ x: e.x, z: e.z, delay: 0.55, radius: 2.2, dmg: 16 });
+        stage.spawnTelegraphRing(e.x, e.z, 2.2, 0.55);
+      }
+
       if (e.role === 'treasure') {
         st.totalTreasures += 1;
         stage.spawnChestOrb(new Vector3(e.x, 0.55, e.z));
@@ -620,12 +636,12 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
       if (feverTimer > 0) {
         feverTimer = Math.min(6.0, feverTimer + 0.22);
-      } else if (combo === 12) {
+      } else if (combo === 18) {
         feverTimer = 6.0;
         levelFlash = 1.0;
         stage.spawnShockRing(new Vector3(heroX, 0.2, heroZ), 0xffd138, 6.2, 0.45);
         audio.play('react_superconduct', 0.78, 1.15);
-        showBanner('★ 星穹狂暴 · 全爆全吸! ★', '#ffe066', 2.1);
+        showBanner('★ 星穹狂暴 · 火力全开! ★', '#ffe066', 2.1);
         cloud.markDirty();
       } else if (combo === 5) {
         showBanner('五连破阵!', '#42f5ff', 1.2);
@@ -1169,6 +1185,8 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
 
     runElapsed += rawDt;
     if (invulnT > 0) invulnT -= rawDt;
+    if (starHealCd > 0) starHealCd = Math.max(0, starHealCd - rawDt);
+    if (barrelHealCd > 0) barrelHealCd = Math.max(0, barrelHealCd - rawDt);
     if (chillTimer > 0) chillTimer = Math.max(0, chillTimer - rawDt);
     if (giantTimer > 0) giantTimer = Math.max(0, giantTimer - rawDt);
     if (timeFreezeTimer > 0) timeFreezeTimer = Math.max(0, timeFreezeTimer - rawDt);
@@ -1368,10 +1386,9 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
           audio.vibrate('heavy');
           showBanner(`★ ${bl.name} ★`, bl.color, 2.5);
           if (bl.id === 'giant') {
-            giantTimer = 8.0;
-            invulnT = Math.max(invulnT, 8.0);
+            giantTimer = 5.5;
           } else if (bl.id === 'timefreeze') {
-            timeFreezeTimer = 6.0;
+            timeFreezeTimer = 3.8;
           } else if (bl.id === 'clone') {
             cloneTimer = 12.0;
           } else {
@@ -1475,10 +1492,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     if (aimTarget && aimDist < 13.8 && fireCd <= 0) {
       const spLv = upLv.spread || 0;
       const spEvo = isWeaponEvolved('spread');
-      fireCd = 0.25 / fireRateMult;
+      fireCd = 0.28 / fireRateMult;
       const count = spEvo ? 7 : (spLv === 0 ? 2 : (spLv === 1 ? 3 : (spLv === 2 ? 4 : (spLv === 3 ? 5 : 6))));
       const isSuper = spLv >= 5 || feverTimer > 0;
-      const boltDmg = (20 + (spLv >= 3 ? 6 : 0) + (spLv >= 5 ? 10 : 0)) * atkMult * (spEvo ? 1.25 : 1.0);
+      const boltDmg = (16 + (spLv >= 3 ? 6 : 0) + (spLv >= 5 ? 10 : 0)) * atkMult * (spEvo ? 1.25 : 1.0);
       const hex = spEvo ? 0xffe878 : (isSuper ? 0xffd138 : getSkin().glow);
       const baseDirX = (aimTarget.x - heroX) / Math.max(0.01, aimDist);
       const baseDirZ = (aimTarget.z - heroZ) / Math.max(0.01, aimDist);
@@ -1642,9 +1659,9 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     if (waveQueue.length > 0) {
       spawnCd -= rawDt;
       const aliveCount = entities.filter((e) => !e.dead).length;
-      if (spawnCd <= 0 && aliveCount < 18) {
+      if (spawnCd <= 0 && aliveCount < 24) {
         spawnEnemy(waveQueue.shift(), false);
-        spawnCd = 0.38;
+        spawnCd = 0.26;
       }
     } else if (entities.every((e) => e.dead || e.role === 'treasure')) {
       if (waveIdx + 1 < stageCfg.waves.length) {
@@ -1661,29 +1678,29 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
           refreshHud({ immediate: true });
         } else if (overlay === null) {
           const hpSpot = stage.resolveArenaPos(heroX * 0.6, heroZ - 2.6, 0.8);
-          stage.spawnHealOrb(new Vector3(hpSpot.x, 0.55, hpSpot.z), 28);
+          stage.spawnHealOrb(new Vector3(hpSpot.x, 0.55, hpSpot.z), 16);
           beginWave(waveIdx + 1);
         }
       } else if (!bossSpawned) {
         const hpSpot = stage.resolveArenaPos(heroX * 0.6, heroZ - 2.2, 0.8);
-        stage.spawnHealOrb(new Vector3(hpSpot.x, 0.55, hpSpot.z), 34);
+        stage.spawnHealOrb(new Vector3(hpSpot.x, 0.55, hpSpot.z), 20);
         bossSpawned = true;
         spawnEnemy('boss', true);
       }
     }
 
     // -------------------- Enemy AI (4 Archetypes + Golden Treasure Bug + Giant Horned Boss) --------------------
+    const aiDt = timeFreezeTimer > 0 ? rawDt * 0.15 : rawDt;
     for (const e of entities) {
       if (e.dead) continue;
       if (e.sawCd > 0) e.sawCd -= rawDt;
       if (e.touchCd > 0) e.touchCd -= rawDt;
       if (e.vulnTimer > 0) e.vulnTimer -= rawDt;
-      if (timeFreezeTimer > 0) { e.moveSpeed = 0; continue; }
       if (e.frozenTimer > 0) { e.frozenTimer -= rawDt; e.moveSpeed = 0; continue; }
 
       // Mutated Elite periodic 3-way violet energy burst (awesome target for Dash Bullet-Parry!)
       if (e.isElite && !e.isBoss) {
-        e.eliteBurstCd -= rawDt;
+        e.eliteBurstCd -= aiDt;
         if (e.eliteBurstCd <= 0 && Math.hypot(heroX - e.x, heroZ - e.z) < 12.5) {
           e.eliteBurstCd = 3.2;
           const baseA = Math.atan2(heroZ - e.z, heroX - e.x);
@@ -1727,13 +1744,20 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
         if (!e.phase2 && e.hp <= e.maxHp * 0.5) {
           e.phase2 = true;
           audio.play('boss_roar', 0.85, 1.12);
-          stage.spawnShockRing(new Vector3(e.x, 0.22, e.z), 0xff4c24, 6.2, 0.48);
-          stage.addShake(0.28);
-          showBanner(`★ ${e.name} 狂暴二阶段! ★`, '#ff5252', 1.9);
+          stage.spawnShockRing(new Vector3(e.x, 0.22, e.z), 0xff4c24, 6.6, 0.50);
+          stage.addShake(0.30);
+          for (let k = 0; k < 12; k++) {
+            const a = (k / 12) * Math.PI * 2 + runElapsed;
+            stage.spawnEnemyOrb(new Vector3(e.x, 1.35, e.z), Math.cos(a), Math.sin(a), 8.2, e.dmg, 0xff364c);
+          }
+          spawnEnemy('dasher', false);
+          spawnEnemy('dasher', false);
+          spawnEnemy('mortar', false);
+          showBanner(`★ ${e.name} 狂暴二阶段 · 召唤护卫! ★`, '#ff5252', 2.0);
         }
-        const cdMult = e.phase2 ? 0.82 : 1.0;
+        const cdMult = (e.phase2 ? 0.82 : 1.0) * 0.78;
         if (e.jumpT > 0) {
-          e.jumpT -= rawDt;
+          e.jumpT -= aiDt;
           const k = 1 - Math.max(0, e.jumpT / e.jumpDur);
           e.x = e.sx + (e.tx - e.sx) * k;
           e.z = e.sz + (e.tz - e.sz) * k;
@@ -1749,9 +1773,9 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
           e.moveSpeed = 0;
           e.yaw = bossBeam.yaw;
         } else {
-          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * (e.phase2 ? 1.14 : 1.0) * rawDt, e.z + (dz / dist) * e.speed * (e.phase2 ? 1.14 : 1.0) * rawDt, e.radius);
-          e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed;
-          e.stateCd -= rawDt;
+          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * (e.phase2 ? 1.14 : 1.0) * aiDt, e.z + (dz / dist) * e.speed * (e.phase2 ? 1.14 : 1.0) * aiDt, e.radius);
+          e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed * (timeFreezeTimer > 0 ? 0.15 : 1.0);
+          e.stateCd -= aiDt;
           if (e.stateCd <= 0) {
             e.atkAnim = 0.55;
             e.atkIdx = (e.atkIdx + 1) % 3;
@@ -1820,35 +1844,41 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
         }
       } else if (e.role === 'dash') {
         if (e.charging) {
-          e.chargeT -= rawDt;
-          const rp = stage.resolveArenaPos(e.x + e.chargeVx * rawDt, e.z + e.chargeVz * rawDt, e.radius);
-          e.x = rp.x; e.z = rp.z; e.moveSpeed = 10.5;
-          if (e.chargeT <= 0) { e.charging = false; e.stateCd = 2.0; }
+          e.chargeT -= aiDt;
+          const rp = stage.resolveArenaPos(e.x + e.chargeVx * aiDt, e.z + e.chargeVz * aiDt, e.radius);
+          e.x = rp.x; e.z = rp.z; e.moveSpeed = 12.8 * (timeFreezeTimer > 0 ? 0.15 : 1.0);
+          if (e.chargeT <= 0) {
+            e.charging = false; e.stateCd = 1.35;
+            const endAng = Math.atan2(heroZ - e.z, heroX - e.x);
+            for (const off of [-0.16, 0.16]) {
+              stage.spawnEnemyOrb(new Vector3(e.x, 0.95, e.z), Math.cos(endAng + off), Math.sin(endAng + off), 8.6, e.dmg, 0xff2855);
+            }
+          }
         } else {
-          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * 0.72 * rawDt, e.z + (dz / dist) * e.speed * 0.72 * rawDt, e.radius);
-          e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed * 0.72;
-          e.stateCd -= rawDt;
-          if (e.stateCd <= 0 && dist < 8.5) {
-            e.charging = true; e.chargeT = 0.52;
+          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * 0.78 * aiDt, e.z + (dz / dist) * e.speed * 0.78 * aiDt, e.radius);
+          e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed * 0.78 * (timeFreezeTimer > 0 ? 0.15 : 1.0);
+          e.stateCd -= aiDt;
+          if (e.stateCd <= 0 && dist < 9.2) {
+            e.charging = true; e.chargeT = 0.50;
             const dnx = dx / dist; const dnz = dz / dist;
-            e.chargeVx = dnx * 10.8; e.chargeVz = dnz * 10.8;
-            stage.spawnDashLane(e.x, e.z, dnx, dnz, 5.6, 0.46);
+            e.chargeVx = dnx * 12.8; e.chargeVz = dnz * 12.8;
+            stage.spawnDashLane(e.x, e.z, dnx, dnz, 6.4, 0.46);
           }
         }
       } else if (e.role === 'mortar') {
         if (dist > 6.8) {
-          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * rawDt, e.z + (dz / dist) * e.speed * rawDt, e.radius);
-          e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed;
+          const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * aiDt, e.z + (dz / dist) * e.speed * aiDt, e.radius);
+          e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed * (timeFreezeTimer > 0 ? 0.15 : 1.0);
         } else e.moveSpeed = 0;
-        e.stateCd -= rawDt;
-        if (e.stateCd <= 0 && dist < 12.5) {
-          e.stateCd = 3.1; e.atkAnim = 0.45;
+        e.stateCd -= aiDt;
+        if (e.stateCd <= 0 && dist < 13.0) {
+          e.stateCd = 2.15; e.atkAnim = 0.45;
           const aim = stage.resolveArenaPos(heroX + heroVx * 0.35, heroZ + heroVz * 0.35, 0.5);
-          stage.spawnMortarLob(new Vector3(e.x, 1.35, e.z), aim.x, aim.z, 1.05, e.dmg, 0x52ff5a);
+          stage.spawnMortarLob(new Vector3(e.x, 1.35, e.z), aim.x, aim.z, 1.02, e.dmg, 0x52ff5a);
         }
       } else {
-        const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * rawDt, e.z + (dz / dist) * e.speed * rawDt, e.radius);
-        e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed;
+        const rp = stage.resolveArenaPos(e.x + (dx / dist) * e.speed * aiDt, e.z + (dz / dist) * e.speed * aiDt, e.radius);
+        e.x = rp.x; e.z = rp.z; e.moveSpeed = e.speed * (timeFreezeTimer > 0 ? 0.15 : 1.0);
       }
 
       for (const o of entities) {
@@ -1912,10 +1942,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       }
     }
 
-    if (bossHazards.length > 0 && timeFreezeTimer <= 0) {
+    if (bossHazards.length > 0) {
       for (let i = bossHazards.length - 1; i >= 0; i--) {
         const hz = bossHazards[i];
-        hz.delay -= rawDt;
+        hz.delay -= aiDt;
         if (hz.delay <= 0) {
           if (hz.type === 'magma') {
             stage.spawnMagmaPillar(hz.x, hz.z, 0xff5a18);
@@ -1932,6 +1962,21 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
           }
           bossHazards.splice(i, 1);
         }
+      }
+    }
+
+    // Roller Death Self-Destruct Bombs (0.55s delay, 2.2m radius, 16 dmg)
+    for (let i = rollerBombs.length - 1; i >= 0; i--) {
+      const rb = rollerBombs[i];
+      rb.delay -= aiDt;
+      if (rb.delay <= 0) {
+        stage.spawnShockRing(new Vector3(rb.x, 0.16, rb.z), 0xff4c24, rb.radius, 0.32);
+        stage.spawnDebrisBurst(new Vector3(rb.x, 0.45, rb.z), 0xff6b24, 7, 5.2, 0.75, 0.32);
+        audio.play('react_meltdown', 0.36, 1.25);
+        if (Math.hypot(heroX - rb.x, heroZ - rb.z) < rb.radius) {
+          damageHero(rb.dmg);
+        }
+        rollerBombs.splice(i, 1);
       }
     }
 
@@ -1968,7 +2013,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       const chained = stage.detonateBarrelNear(exp.x, exp.z, 5.4);
       for (const ch of chained) pendingBlasts.push(ch);
       if (blastKills >= 2) {
-        stage.spawnHealOrb(new Vector3(exp.x, 0.55, exp.z), 26);
+        if (barrelHealCd <= 0 && Math.random() < 0.35) {
+          barrelHealCd = 10.0;
+          stage.spawnHealOrb(new Vector3(exp.x, 0.55, exp.z), 16);
+        }
         stage.spawnXpOrb(new Vector3(exp.x, 0.8, exp.z), 24, true);
       }
     }
@@ -1982,7 +2030,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     if (step.chestPicked) {
       runCoins += 80;
       state.coins = (state.coins || 0) + 80;
-      heroHp = Math.min(heroMaxHp, heroHp + 45);
+      heroHp = Math.min(heroMaxHp, heroHp + 22);
       const picks = rollLevelChoices();
       if (picks.length > 0) {
         const prevSyns = unlockedSynergies.size;
@@ -1991,7 +2039,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
           showBanner(`★ 幸运宝箱：${picks[0].name}+1 · +80金! ★`, '#ffd166', 2.2);
         }
       } else {
-        showBanner('★ 幸运宝箱 · +80金 +45血! ★', '#ffd166', 2.0);
+        showBanner('★ 幸运宝箱 · +80金 +22血! ★', '#ffd166', 2.0);
       }
       audio.play('react_superconduct', 0.85, 1.35);
       cloud.markDirty();
@@ -2000,11 +2048,11 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     if (step.supplyPicked) {
       runCoins += 60;
       state.coins = (state.coins || 0) + 60;
-      heroHp = Math.min(heroMaxHp, heroHp + 50);
-      feverTimer = Math.max(feverTimer, 5.5);
+      heroHp = Math.min(heroMaxHp, heroHp + 24);
+      feverTimer = Math.max(feverTimer, 3.8);
       levelFlash = 1.0;
       audio.play('react_superconduct', 0.85, 1.3);
-      showBanner('★ 空投补给 · +50血 +60金 +狂暴! ★', '#38f6ff', 2.2);
+      showBanner('★ 空投补给 · +24血 +60金 +狂暴! ★', '#38f6ff', 2.2);
       cloud.markDirty();
     }
 
@@ -2148,12 +2196,13 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     }
 
     let activeBuff = null;
-    if (giantTimer > 0) activeBuff = { text: `★ 泰坦巨神化 ${giantTimer.toFixed(1)}s ★`, color: '#ffe066', fill: '#e88a10', ratio: giantTimer / 8.0 };
-    else if (timeFreezeTimer > 0) activeBuff = { text: `★ 全图时停 ${timeFreezeTimer.toFixed(1)}s ★`, color: '#5ce8ff', fill: '#0b98e8', ratio: timeFreezeTimer / 6.0 };
+    if (giantTimer > 0) activeBuff = { text: `★ 泰坦霸体 ${giantTimer.toFixed(1)}s ★`, color: '#ffe066', fill: '#e88a10', ratio: giantTimer / 5.5 };
+    else if (timeFreezeTimer > 0) activeBuff = { text: `★ 全图缓滞 ${timeFreezeTimer.toFixed(1)}s ★`, color: '#5ce8ff', fill: '#0b98e8', ratio: timeFreezeTimer / 3.8 };
     else if (cloneTimer > 0) activeBuff = { text: `★ 星穹分身 ${cloneTimer.toFixed(1)}s ★`, color: '#42f5ff', fill: '#1288d8', ratio: cloneTimer / 12.0 };
 
     return {
       mode: 'detail',
+      hpRatio: heroHp / Math.max(1, heroMaxHp),
       overlay,
       campTab,
       isEndless,

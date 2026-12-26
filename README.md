@@ -1,10 +1,21 @@
 # 《3D星穹机甲：元素割草》
 
-面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **2.98 MB**（低于 4 MB 限额）。
+面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **2.69 MB**（低于 4 MB 限额）。
 
-## 当前版本（v13）已实装核心特性
+## 当前版本（v14）已实装核心特性
 
-- **v13 商业手游级美术细节与着色精修（保留 v12.1 全部玩法逻辑、多关节动画状态机、共享材质销毁保护与 HUD 架构）**：
+- **v14 封顶画质打磨 + 硬核动作难度重平衡（保留 v13.1 全部玩法架构、多关节动画、4页签营地与抖音小站合规项）**：
+  1. **主角机甲 `hero_mecha` 补齐 v13 同级精雕**（Blender 4.2 + `character-3d` 四向正交验货 + `512×512` POT Cycles `Standard` 烘焙 `tex_hero_mecha.jpg`）：
+     - 完整保留 12 个 `Part_*` 非蒙皮关节与 5 个 `Mat_*` 换肤材质槽（兼容 4 套皮肤 `vanguard / inferno / phantom / valkyrie` 干净换色），新增锐利战甲倒角、双目发光战术面罩与金饰 V 角、能量导槽肩甲、带散热鳍片与枪口制退器的双联脉冲步枪、4 片百叶散热喷气背包及六边形星核反应炉。
+  2. **地表去平铺宏观着色器（零包体增量）**（`arena-stage.js` `v14-world-floor`）：
+     - 为 `floorMat` 注入基于世界坐标 `vWorldPos.xz` 的双频低频噪声着色器，叠加 ±7.5% 暖冷色调漂移、轻微云影明暗变化与边缘风沙渐暗，彻底打破 `4.5×4.5` 地砖平铺重复感；并改为同步挂接法线/粗糙度贴图避免冷启动多次重编译。
+  3. **黑曜金钻财宝虫 + 远景浮空符文石环 + 电影级轻量化氛围**（`arena-stage.js` + `view.js` + `game-data.js`）：
+     - 黄金财宝虫升级为深黑曜石甲壳 + 背部自转黄金钻簇（`treasureCrown`）；远景天空新增双层倾斜旋转古神殿浮空符文石环（随世界切换配色）；加深世界 2 熔核圣殿与世界 3 霜晶神坛的冷暖光影与雾效对比；
+     - `view.js` 新增零 `clip`/零渐变的 4 边轻量化电影暗角、锐利受击红边与 `< 30% HP` 脉动低血危险红晕。
+  4. **硬核动作难度重平衡与怪物/Boss 侵略性升级**（`game-data.js` + `scenes/detail.js` + `arena-stage.js`）：
+     - **主角节奏与生存收紧**：基础生命 `120→100`、受击无敌 `0.65s→0.40s`、冲刺冷却 `2.65s→3.45s`、开局必杀 `0.65→0.15`；主武器基伤 `20→16`、射速冷却 `0.25s→0.28s`；泰坦祝福改为 `5.5s` 65% 减伤霸体（取消无敌）、全图时停改为 `3.8s` 85% 极缓（`0.15×` 敌怪/弹幕速度且碰撞仍结算伤害）、FEVER 需 `18` 连杀触发（暴击 `+35%`）、收紧星穹超载/波次/爆桶/宝箱/空投回血量；
+     - **怪潮与机制压迫感提升**：全怪血量/伤害/移速上调，波次规模 `+25–30%`、刷怪间隔 `0.38s→0.26s`、同屏上限 `18→24`；Boss 血量 `+55%`、护盾 `+45%`、全技能冷却 `-22%`，半血二阶段瞬发 12 发环形红弹并召唤 2 刃蜂 + 1 炮蛛护卫；爆裂晶虫阵亡后 `0.55s` 原地自爆（`2.2m` / `16` 伤）、猩红刃蜂冲刺冷却 `1.35s` / 速度 `12.8` 且尾段补射 2 发夹角红弹、炎核炮蛛冷却 `2.15s` 且落地残留 `2.6s` 酸液毒潭（每 `0.45s` 造成 `7` 点伤害）。
+- **v13 商业手游级美术细节与着色精修（已完整保留）**：
   1. **高反差暗曜石/暗枪铁敌方阵营重塑 + `character-3d` 四向正交卡关验收**（Blender 4.2 `assets/models/*.gltf` + Cycles `Standard` 色彩变换高对比烘焙 JPG 贴图）：
      - 彻底告别淡米/灰白塑料感，全敌方阵营统一改用 **深曜石蓝黑 / 暗枪铁重甲底座 + 高饱和黑黄工业警示斜纹 + 发光玻璃能量穹顶/复眼/熔岩缝隙**：`enemy_roller`（重甲锯齿锹甲 + 黑黄大钳 + 琥珀橙反应舱 + 6 条粗实关节护甲腿，`768×768`）、`enemy_mortar`（暗枪铁重炮蛛 + 酸橙透亮毒囊穹顶 + 三段式重装甲蝎尾炮，`768×768`）、`enemy_dasher`（暗影掠翼刃蜂 + 亮红霓虹刃边 + 炫青玻璃座舱盖，`768×768`）、`enemy_shield`（深午夜蓝防暴盾卫 + 超大倒角黑黄斜纹盾与青蓝能量视窗，`768×768`）、`boss_titan`（倒三角威压比例炎魔泰坦 + 多层斜角肩甲/双巨角/背翼散热阵列/裂纹熔岩胸核，`1024×1024`）；
      - 严格保留 `Part_*` 非蒙皮多关节命名与父子轴心，每套模型均保存独立 `.blend` 并通过 `character-3d` 正/45°/侧/背四向正交拼图肉眼验货后导出。
@@ -118,9 +129,9 @@ $zip = "$proj\.douyin-interact-bridge-cli\douyin-interact-content.zip"
 & $cli preview $zip --scene feed --no-open
 ```
 
-4. **当前已验证基线（v13）**：
-   - `check` 与 `pack`：`ok: true`、`errors: []`、`ios_high_performance_mode: true`、`ios_high_performance_mode_plus: true`；包体 `3,128,761` 字节（约 **2.98 MB**，78 个文件，零 `.webp`，含 899 字形字体子集 `still_missing=0`）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
-   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 独立冷启动）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`、`dpr_layout_mismatch: false`（Feed DPR2 `non_black_ratio: 1.000` / `center_non_black_ratio: 1.000` / `luma_mean: 160.0` / `luma_std: 50.1` / `mean_diff: 0.0163`；Detail DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 1.000` / `luma_mean: 179.1` / `luma_std: 50.2` / `mean_diff: 0.0173` / 首可交互帧 `581 ms`）。
+4. **当前已验证基线（v14）**：
+   - `check` 与 `pack`：`ok: true`、`errors: []`、`ios_high_performance_mode: true`、`ios_high_performance_mode_plus: true`；包体 `2,815,621` 字节（约 **2.69 MB**，远低于 `3.2 MB` 目标与 `4.00 MB` 红线；23 张贴图 100% 为 2 的幂 POT、零 `.webp`，`fonts/NotoSansSC-Subset.ttf` 已同步重建 `296,464` 字节）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
+   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 独立冷启动）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`（Feed DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 0.997` / `luma_mean: 153.8` / `luma_std: 53.8` / 首可交互帧 `1474 ms`；Detail DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 0.999` / `luma_mean: 159.2` / `luma_std: 44.3` / 首可交互帧 `1237 ms`）；已肉眼复核 `feed` 与 `detail` DPR2 实机图。
    - **尚未执行**：抖音 APP 真机扫码/调试验收、平台 `upload` 与 `publish`（目标账号「啤酒肚老头」，待玩法打磨满意后再由用户确认上传发布）。
 
 ## 下一步可继续扩展的方向（供接力 AI 参考）

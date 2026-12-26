@@ -514,11 +514,25 @@ export function createView(canvas) {
       }
     }
 
-    // 4. Screen Edge Feedback Vignette (Red damage / White Hit-Stop Flash / Ice Time-Freeze / Titan Gold / Solar FEVER / Level-up — zero gradient!)
+    // 4. Screen Edge Feedback Vignette (Red damage / Low-HP <30% pulsing danger / White Hit-Stop / Time-Slow / Titan Gold / Solar FEVER — zero gradient, zero clip!)
+    const hpRatio = model.hpRatio ?? (model.heroBar ? model.heroBar.hpRatio : 1);
     if ((model.hitFlash || 0) > 0.01) {
       ctx.save();
-      ctx.strokeStyle = `rgba(255, 42, 64, ${Math.min(0.62, model.hitFlash * 0.65).toFixed(2)})`;
-      ctx.lineWidth = 18;
+      ctx.strokeStyle = `rgba(255, 32, 56, ${Math.min(0.76, model.hitFlash * 0.78).toFixed(2)})`;
+      ctx.lineWidth = 22;
+      ctx.strokeRect(4, 4, width - 8, height - 8);
+      ctx.strokeStyle = `rgba(255, 80, 96, ${Math.min(0.42, model.hitFlash * 0.45).toFixed(2)})`;
+      ctx.lineWidth = 42;
+      ctx.strokeRect(2, 2, width - 4, height - 4);
+      ctx.restore();
+    } else if (model.mode === 'detail' && !model.overlay && !model.runEnded && hpRatio > 0 && hpRatio < 0.30) {
+      const pulse = 0.16 + 0.16 * Math.sin(performance.now() * 0.0075);
+      ctx.save();
+      ctx.strokeStyle = `rgba(235, 24, 48, ${pulse.toFixed(2)})`;
+      ctx.lineWidth = 46;
+      ctx.strokeRect(2, 2, width - 4, height - 4);
+      ctx.strokeStyle = `rgba(255, 52, 72, ${(pulse * 1.45).toFixed(2)})`;
+      ctx.lineWidth = 14;
       ctx.strokeRect(4, 4, width - 8, height - 8);
       ctx.restore();
     } else if ((model.whiteFlash || 0) > 0.01) {
@@ -1550,8 +1564,29 @@ export function createView(canvas) {
         font, maxSize: 12, minSize: 9, color: '#5ce8ff',
       });
     } else if (model.mode === 'feed') {
+      // v14 lightweight 4-edge cinematic vignette (above 3D canvas, below HUD text, zero clip/gradient!)
+      ctx.save();
+      ctx.strokeStyle = 'rgba(8, 12, 22, 0.07)';
+      ctx.lineWidth = 62;
+      ctx.strokeRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(8, 12, 22, 0.11)';
+      ctx.lineWidth = 28;
+      ctx.strokeRect(0, 0, width, height);
+      ctx.restore();
       drawFeedHud(model);
     } else if (model.mode === 'detail') {
+      // v14 lightweight 4-edge cinematic vignette focusing eye on center arena (strictly zero clip/gradient!)
+      ctx.save();
+      ctx.strokeStyle = 'rgba(8, 12, 22, 0.065)';
+      ctx.lineWidth = 66;
+      ctx.strokeRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(8, 12, 22, 0.105)';
+      ctx.lineWidth = 30;
+      ctx.strokeRect(0, 0, width, height);
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.14)';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(0, 0, width, height);
+      ctx.restore();
       drawDetailHud(model);
     }
     hudTex.needsUpdate = true;

@@ -321,35 +321,44 @@ export function createArenaStage(view) {
   // -------------------- Sun-Drenched Floating Island Diorama --------------------
   let activeWorld = WORLDS[0];
 
-  // 1. Main Courtyard Sandstone Floor (v12 1024x1024 monumental low-contrast hand-painted flagstones!)
+  // 1. Main Courtyard Sandstone Floor (v12 1024x1024 flagstones + v14 world-space macro anti-tiling shader!)
   const floorMat = new MeshStandardMaterial({
     color: 0xeae2d6,
     metalness: 0.04,
     roughness: 0.86,
     envMapIntensity: 0.30,
   });
+  floorMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvec4 v14Wp = modelMatrix * vec4(transformed, 1.0);\nvWorldPos = v14Wp.xyz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vWorldPos;')
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        vec2 wp = vWorldPos.xz;
+        float n1 = sin(wp.x * 0.17 + cos(wp.y * 0.13) * 1.6) * cos(wp.y * 0.19 - sin(wp.x * 0.11) * 1.4);
+        float n2 = sin(wp.x * 0.43 + wp.y * 0.37) * 0.5 + cos(wp.x * 0.29 - wp.y * 0.41) * 0.5;
+        vec3 v14Tint = vec3(1.0 + n1 * 0.075, 1.0 + n1 * 0.022, 1.0 - n1 * 0.075);
+        float v14Cloud = 1.0 + n2 * 0.065;
+        float v14Edge = 1.0 - smoothstep(11.5, 19.2, length(wp)) * 0.16;
+        diffuseColor.rgb *= v14Tint * v14Cloud * v14Edge;`,
+      );
+  };
+  floorMat.customProgramCacheKey = () => 'v14-world-floor';
   const floorMesh = new Mesh(new BoxGeometry(37.6, 0.9, 37.6), floorMat);
   floorMesh.position.set(0, -0.45, 0);
   floorMesh.receiveShadow = true;
   islandGroup.add(floorMesh);
 
   const floorTex = loadTex('assets/models/tex_stone_floor.jpg', true, 4.5, 4.5);
+  const floorNorm = loadTex('assets/models/tex_stone_normal.jpg', false, 4.5, 4.5);
+  const floorRough = loadTex('assets/models/tex_stone_roughness.jpg', false, 4.5, 4.5);
   floorMat.map = floorTex;
-  const floorNorm = texLoader.load('assets/models/tex_stone_normal.jpg', (ntex) => {
-    ntex.wrapS = RepeatWrapping;
-    ntex.wrapT = RepeatWrapping;
-    ntex.repeat.set(4.5, 4.5);
-    floorMat.normalMap = ntex;
-    floorMat.normalScale.set(0.72, 0.72);
-    floorMat.needsUpdate = true;
-  }, undefined, () => {});
-  const floorRough = texLoader.load('assets/models/tex_stone_roughness.jpg', (rtex) => {
-    rtex.wrapS = RepeatWrapping;
-    rtex.wrapT = RepeatWrapping;
-    rtex.repeat.set(4.5, 4.5);
-    floorMat.roughnessMap = rtex;
-    floorMat.needsUpdate = true;
-  }, undefined, () => {});
+  floorMat.normalMap = floorNorm;
+  floorMat.normalScale.set(0.72, 0.72);
+  floorMat.roughnessMap = floorRough;
 
   // 2. Sculpted Floating Island Rim Curb (multi-tier 3D stone border!) + Multi-Tier Rocky Cliff Underbelly
   const rimMat = new MeshStandardMaterial({ map: curbStoneTex, color: 0xcab8a0, metalness: 0.06, roughness: 0.80, envMapIntensity: 0.30 });
@@ -609,12 +618,29 @@ export function createArenaStage(view) {
     waterfallMists.push({ sp: mist, seed: wf.x + wf.z });
   }
 
-  // Floating Ancient Golden Halo Ring rotating high above the distant temple peak
+  // Floating Ancient Golden Halo Ring + v14 Distant Monumental Floating Rune Stone Rings
   const skyHaloMat = new MeshBasicMaterial({ color: 0xffdc78, transparent: true, opacity: 0.52, side: DoubleSide, depthWrite: false, blending: AdditiveBlending });
   const skyHalo = new Mesh(new TorusGeometry(3.8, 0.085, 6, 36), skyHaloMat);
   skyHalo.position.set(0, 5.2, -34.8);
   skyHalo.rotation.x = Math.PI * 0.36;
   islandGroup.add(skyHalo);
+
+  const ancientStoneRingMat = new MeshStandardMaterial({ color: 0x6f655c, roughness: 0.82, metalness: 0.18, envMapIntensity: 0.30 });
+  const ancientRuneGlowMat = new MeshBasicMaterial({ color: 0x38e8ff, transparent: true, opacity: 0.65, blending: AdditiveBlending, depthWrite: false });
+  const ancientRingGeoA = new TorusGeometry(15.5, 0.38, 6, 36);
+  const ancientRingGeoB = new TorusGeometry(22.0, 0.44, 6, 40);
+  const ancientRuneGeo = new TorusGeometry(14.7, 0.12, 6, 36);
+  const ancientRingOuter = new Group();
+  ancientRingOuter.position.set(0, 12.5, -36.0);
+  ancientRingOuter.rotation.set(0.54, 0.18, -0.14);
+  ancientRingOuter.add(new Mesh(ancientRingGeoA, ancientStoneRingMat), new Mesh(ancientRuneGeo, ancientRuneGlowMat));
+  const ancientRingFar = new Group();
+  ancientRingFar.position.set(-4.5, 16.5, -46.0);
+  ancientRingFar.rotation.set(0.42, -0.24, 0.22);
+  const farGlow = new Mesh(ancientRuneGeo, ancientRuneGlowMat);
+  farGlow.scale.setScalar(1.42);
+  ancientRingFar.add(new Mesh(ancientRingGeoB, ancientStoneRingMat), farGlow);
+  islandGroup.add(ancientRingOuter, ancientRingFar);
 
   // Feathered Golden Sunbeams (God-Rays using soft beam_streak texture + sunlit ground patches!)
   const rayMat = new MeshBasicMaterial({
@@ -1082,6 +1108,8 @@ export function createArenaStage(view) {
     mistMat.color.setHex(worldId === 1 ? 0xffb880 : 0xe8fbff);
     bannerMat.color.setHex(worldId === 1 ? 0xe83824 : (worldId === 2 ? 0x38d8ff : 0x1ea8e8));
     skyHaloMat.color.setHex(worldId === 1 ? 0xff8a2b : (worldId === 2 ? 0x88f6ff : 0xffdc78));
+    ancientStoneRingMat.color.setHex(worldId === 1 ? 0x3e262e : (worldId === 2 ? 0x628ba8 : 0x6f655c));
+    ancientRuneGlowMat.color.setHex(worldId === 1 ? 0xff6b24 : (worldId === 2 ? 0x52f8ff : 0x38e8ff));
     rayMat.color.setHex(worldId === 1 ? 0xffa060 : (worldId === 2 ? 0xb8f4ff : 0xfff0b0));
     brazierOuterMat.color.setHex(worldId === 2 ? 0x22e5ff : 0xff7a18);
     brazierInnerMat.color.setHex(worldId === 2 ? 0xe0ffff : 0xfff3a8);
@@ -2170,10 +2198,11 @@ export function createArenaStage(view) {
         if (nm.startsWith('Shield_')) entity.shields.push(o);
         if (nm === 'WeakCore_Main') entity.weakCore = o;
         if (entity.role === 'treasure' && o.isMesh && o.material) {
-          o.material.color.setHex(0xffd138);
-          o.material.metalness = 0.62;
-          o.material.roughness = 0.22;
-          if (o.material.emissive) { o.material.emissive.setHex(0xff8c08); o.material.emissiveIntensity = 0.48; }
+          // v14 luxury obsidian carapace + dorsal rotating golden diamond cluster!
+          o.material.color.setHex(0x1b1e2d);
+          o.material.metalness = 0.74;
+          o.material.roughness = 0.20;
+          if (o.material.emissive) { o.material.emissive.setHex(0x2e1f06); o.material.emissiveIntensity = 0.24; }
           o.userData.baseEmissive = o.material.emissive ? o.material.emissive.clone() : null;
           o.userData.baseEmissiveInt = o.material.emissiveIntensity ?? 0;
         }
@@ -2193,6 +2222,27 @@ export function createArenaStage(view) {
           }
         }
       });
+      if (entity.role === 'treasure') {
+        const crownG = new Group();
+        crownG.position.set(0, 0.78, 0.04);
+        const gemMat = new MeshStandardMaterial({
+          color: 0xffe054, emissive: 0xffa614, emissiveIntensity: 0.62, metalness: 0.88, roughness: 0.12,
+        });
+        const centerGem = new Mesh(geoFacetLeaf, gemMat);
+        centerGem.scale.set(0.28, 0.44, 0.28);
+        centerGem.position.y = 0.14;
+        crownG.add(centerGem);
+        for (let gi = 0; gi < 4; gi++) {
+          const ga = (gi / 4) * Math.PI * 2 + 0.4;
+          const sg = new Mesh(geoFacetLeaf, gemMat);
+          sg.scale.set(0.16, 0.28, 0.16);
+          sg.position.set(Math.cos(ga) * 0.22, 0.04, Math.sin(ga) * 0.22);
+          sg.rotation.set(Math.sin(ga) * 0.42, ga, -Math.cos(ga) * 0.42);
+          crownG.add(sg);
+        }
+        root.add(crownG);
+        entity.treasureCrown = crownG;
+      }
       holder.add(root);
       entity.meshRoot = root;
       if (entity.shieldBroken) {
@@ -2266,11 +2316,36 @@ export function createArenaStage(view) {
     entity.meshRoot = null;
   }
 
+  const poisonPools = [];
+  function spawnPoisonPool(x, z, radius = 2.35, life = 2.6, dmg = 7) {
+    const g = new Group();
+    g.position.set(x, 0.044, z);
+    const fillMat = new MeshBasicMaterial({
+      map: vfxTex.glow, color: 0x48ff42, transparent: true, opacity: 0.56, blending: AdditiveBlending, depthWrite: false,
+    });
+    const fillM = new Mesh(geoQuadFlat, fillMat);
+    fillM.scale.setScalar(radius * 2.15);
+    const rimMat = new MeshBasicMaterial({
+      map: vfxTex.shock, color: 0x9cff38, transparent: true, opacity: 0.72, blending: AdditiveBlending, depthWrite: false,
+    });
+    const rimM = new Mesh(geoQuadFlat, rimMat);
+    rimM.position.y = 0.008;
+    rimM.scale.setScalar(radius * 2.05);
+    g.add(fillM, rimM);
+    vfxGroup.add(g);
+    poisonPools.push({ mesh: g, fillMat, rimMat, x, z, radius, life, maxLife: life, dmg, tickCd: 0.12 });
+    if (poisonPools.length > 12) {
+      const old = poisonPools.shift();
+      vfxGroup.remove(old.mesh); old.fillMat.dispose(); old.rimMat.dispose();
+    }
+  }
+
   function clearAllDynamic() {
     while (entityGroup.children.length > 0) entityGroup.remove(entityGroup.children[0]);
     for (const b of playerBolts) { vfxGroup.remove(b.mesh); b.mat.dispose(); b.trailMat.dispose(); b.haloMat.dispose(); }
     for (const ep of enemyProjectiles) { vfxGroup.remove(ep.mesh); ep.outerMat?.dispose?.(); ep.coreMat?.dispose?.(); }
     for (const fp of flamePatches) { vfxGroup.remove(fp.mesh); fp.mat.dispose(); }
+    for (const pp of poisonPools) { vfxGroup.remove(pp.mesh); pp.fillMat.dispose(); pp.rimMat.dispose(); }
     for (const xo of xpOrbs) { xpGroup.remove(xo.mesh); xo.mat.dispose(); xo.glowMat.dispose(); }
     for (const ho of healOrbs) { xpGroup.remove(ho.mesh); ho.mat.dispose(); ho.ringMat.dispose(); }
     for (const mo of magnetOrbs) { xpGroup.remove(mo.mesh); mo.mat.dispose(); mo.ringMat.dispose(); mo.haloMat.dispose(); }
@@ -2278,7 +2353,7 @@ export function createArenaStage(view) {
     for (const sp of supplyPods) { xpGroup.remove(sp.mesh); sp.bodyMat.dispose(); sp.bandMat.dispose(); sp.beamMat.dispose(); sp.ringMat.dispose(); }
     for (const bh of blackHoles) { vfxGroup.remove(bh.mesh); bh.coreMat.dispose(); bh.rimMat?.dispose?.(); bh.discMat.dispose(); bh.swirlMat.dispose(); bh.debrisMat?.dispose?.(); bh.haloMat.dispose(); }
     for (const fx of fxList) { vfxGroup.remove(fx.mesh); fx.mat?.dispose?.(); fx.fillMat?.dispose?.(); fx.rockMat?.dispose?.(); }
-    playerBolts.length = 0; enemyProjectiles.length = 0; flamePatches.length = 0;
+    playerBolts.length = 0; enemyProjectiles.length = 0; flamePatches.length = 0; poisonPools.length = 0;
     xpOrbs.length = 0; healOrbs.length = 0; magnetOrbs.length = 0; chestOrbs.length = 0; supplyPods.length = 0; blackHoles.length = 0; fxList.length = 0; dyingList.length = 0;
     shrineGroup.visible = false;
     cloneGroup.visible = false;
@@ -2548,6 +2623,10 @@ export function createArenaStage(view) {
     foamRing.scale.setScalar(26.8 + Math.sin(t * 2.2) * 0.55);
     skyHalo.rotation.z = t * 0.45;
     skyHalo.position.y = 5.2 + Math.sin(t * 1.1) * 0.35;
+    ancientRingOuter.rotation.z = -0.14 + t * 0.08;
+    ancientRingOuter.position.y = 12.5 + Math.sin(t * 0.55) * 0.45;
+    ancientRingFar.rotation.z = 0.22 - t * 0.055;
+    ancientRingFar.position.y = 16.5 + Math.cos(t * 0.42) * 0.55;
     for (const c of cloudSprites) {
       c.sp.position.x += c.speed * rawDt;
       if (c.sp.position.x > 44) c.sp.position.x = -44;
@@ -2592,9 +2671,12 @@ export function createArenaStage(view) {
       const spd = e.moveSpeed || 0;
       const moving = spd > 0.2;
       const isFroNow = (e.frozenTimer || 0) > 0;
-      const frozenAll = isFroNow || heroTimeFreezeFlag;
-      const animDt = frozenAll ? 0 : dt;
+      const animDt = isFroNow ? 0 : (heroTimeFreezeFlag ? dt * 0.15 : dt);
       e.gaitPhase = (e.gaitPhase || 0) + animDt * (e.isBoss ? 5.6 : (moving ? 11.2 : 3.2));
+      if (e.treasureCrown) {
+        e.treasureCrown.rotation.y += rawDt * 3.1;
+        e.treasureCrown.position.y = 0.78 + Math.sin(t * 5.2 + e.seed) * 0.06;
+      }
       const ph = e.gaitPhase;
       const sn = Math.sin(ph);
       const cs = Math.cos(ph);
@@ -2866,9 +2948,9 @@ export function createArenaStage(view) {
       }
     }
 
-    // 7. Enemy Projectiles (completely frozen during Time-Freeze blessing!)
+    // 7. Enemy Projectiles (v14: 85% slow-motion during Time-Slow blessing, still deals damage on contact!)
     const heroHits = [];
-    const epDt = heroTimeFreezeFlag ? 0 : dt;
+    const epDt = heroTimeFreezeFlag ? dt * 0.15 : dt;
     for (let i = enemyProjectiles.length - 1; i >= 0; i--) {
       const ep = enemyProjectiles[i];
       let kill = false;
@@ -2883,6 +2965,7 @@ export function createArenaStage(view) {
           kill = true;
           spawnComicExplosion(ep.tx, 0.35, ep.tz, 0.78, 0x52ff5a);
           spawnShockRing(new Vector3(ep.tx, 0.12, ep.tz), 0xff3b52, 2.2, 0.30);
+          spawnPoisonPool(ep.tx, ep.tz, 2.35, 2.6, 7);
           if (Math.hypot(heroX - ep.tx, heroZ - ep.tz) < 2.0) heroHits.push(ep.dmg);
         }
       } else {
@@ -2895,11 +2978,31 @@ export function createArenaStage(view) {
             if (Math.abs(ep.x - w.x) < w.hw && Math.abs(ep.z - w.z) < w.hd) { kill = true; break; }
           }
         }
-        if (!kill && !heroTimeFreezeFlag && Math.hypot(ep.x - heroX, ep.z - heroZ) < 0.78) { heroHits.push(ep.dmg); kill = true; }
+        if (!kill && Math.hypot(ep.x - heroX, ep.z - heroZ) < 0.78) { heroHits.push(ep.dmg); kill = true; }
       }
       if (kill) {
         vfxGroup.remove(ep.mesh); ep.outerMat?.dispose?.(); ep.coreMat?.dispose?.();
         enemyProjectiles.splice(i, 1);
+      }
+    }
+
+    // 7.5 Mortar Acid Poison Pools (2.6s toxic puddles dealing 7 dmg every 0.45s!)
+    for (let i = poisonPools.length - 1; i >= 0; i--) {
+      const pp = poisonPools[i];
+      pp.life -= dt;
+      pp.tickCd -= dt;
+      const ratio = Math.max(0, pp.life / pp.maxLife);
+      const pulse = 0.86 + Math.sin(t * 10 + i * 2.1) * 0.14;
+      pp.fillMat.opacity = Math.min(0.62, ratio * 0.72) * pulse;
+      pp.rimMat.opacity = Math.min(0.75, ratio * 0.85);
+      pp.mesh.rotation.y = t * 0.7 + i;
+      if (pp.tickCd <= 0 && heroJumpY < 0.35 && Math.hypot(heroX - pp.x, heroZ - pp.z) < pp.radius) {
+        pp.tickCd = 0.45;
+        heroHits.push(pp.dmg);
+      }
+      if (pp.life <= 0) {
+        vfxGroup.remove(pp.mesh); pp.fillMat.dispose(); pp.rimMat.dispose();
+        poisonPools.splice(i, 1);
       }
     }
 
@@ -3146,6 +3249,8 @@ export function createArenaStage(view) {
     microRubbleMat.dispose(); microMossMat.dispose(); microCrackMat.dispose(); sunPatchMat.dispose();
     brazierOuterMat.dispose(); brazierInnerMat.dispose(); brazierGlowMat.dispose();
     bannerMat.dispose(); waterfallMat.dispose(); mistMat.dispose(); skyHaloMat.dispose();
+    ancientStoneRingMat.dispose(); ancientRuneGlowMat.dispose();
+    ancientRingGeoA.dispose(); ancientRingGeoB.dispose(); ancientRuneGeo.dispose();
     rayMat.dispose(); lockMat.dispose(); heroRingMat.dispose(); heroSoftGlowMat.dispose(); heroDomeMat.dispose();
     thrusterMat.dispose(); thrustGlowMat.dispose(); sawOrbitMat.dispose(); aimLineMat.dispose();
     boltCoreMat.dispose(); iceShellMat.dispose(); isletTopMat.dispose(); isletRimMat.dispose();
