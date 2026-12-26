@@ -2024,7 +2024,7 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
       audio.play('shell_clink', 0.40, 0.92 + xpChimeStreak * 0.055);
     }
 
-    if (xp >= xpNeed && overlay === null && bossWinTimer <= 0 && !runEnded && runElapsed >= 4.0) {
+    if (xp >= xpNeed && overlay === null && bossWinTimer <= 0 && !runEnded && runElapsed >= (level === 1 ? 5.2 : 4.0)) {
       xp -= xpNeed;
       level += 1;
       xpNeed = Math.round(108 + level * 36);
