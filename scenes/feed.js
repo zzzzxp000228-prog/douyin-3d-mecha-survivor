@@ -228,6 +228,8 @@ export function createFeed({ state, stage, audio, view, refreshHud }) {
       // Full-screen triple elemental showcase ultimate!
       stage.spawnBlackHole(tx, tz, 1.15, 11.5);
       stage.spawnMeteorStrike(tx, tz);
+      stage.spawnComicExplosion(tx, 0.48, tz, 1.35, 0xff8824);
+      stage.spawnScorchCrater(tx, tz, 2.2);
       const pts = [new Vector3(heroX, 1.0, heroZ)];
       for (const e of nearTap.slice(0, 6)) {
         pts.push(new Vector3(e.x, e.isBoss ? 1.5 : 0.85, e.z));
@@ -236,7 +238,10 @@ export function createFeed({ state, stage, audio, view, refreshHud }) {
       if (pts.length > 1) stage.spawnLightningChain(pts, 0x38f0ff);
       addPopup(tx, 2.1, tz, '黑洞清屏!', '#ffd166', true, true);
     } else if (chained.length > 0) {
+      barrelRespawnCd = 5.5;
       stage.spawnMeteorStrike(tx, tz);
+      stage.spawnComicExplosion(tx, 0.45, tz, 1.2, 0xff7a18);
+      stage.spawnScorchCrater(tx, tz, 2.0);
       addPopup(tx, 2.0, tz, '精准引爆!', '#ff8824', true, true);
     } else {
       // Cycle 3 distinct, punchy 3D elemental strikes directly on the player's click point!
@@ -533,7 +538,7 @@ export function createFeed({ state, stage, audio, view, refreshHud }) {
       const bs = stage.getAliveBarrels();
       const targetB = bs[0] || null;
       if (targetB) {
-        stage.projectToScreen(_tmpV.set(targetB.x, 1.45, targetB.z), _proj);
+        stage.projectToScreen(_tmpV.set(targetB.x, 0.55, targetB.z), _proj);
         if (_proj.visible) barrelHint = { x: _proj.x, y: _proj.y, pulse: 0.5 + 0.5 * Math.sin(elapsed * 6.5) };
       }
     }

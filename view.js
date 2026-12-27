@@ -608,16 +608,22 @@ export function createView(canvas) {
       const by = Math.max(safe.top + 88, Math.min(height - 200, model.barrelHint.y * height));
       const p = model.barrelHint.pulse || 0;
       ctx.save();
-      ctx.strokeStyle = `rgba(255, 198, 56, ${(0.55 + p * 0.42).toFixed(2)})`;
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = `rgba(255, 198, 56, ${(0.58 + p * 0.40).toFixed(2)})`;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.arc(bx, by + 28, 16 + p * 9, 0, Math.PI * 2);
+      ctx.arc(bx, by, 18 + p * 9, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 240, 168, ${(0.36 + p * 0.34).toFixed(2)})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(bx, by, 10 + p * 5, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
-      drawPill(ctx, bx - 48, by - 12, 96, 26, {
-        radius: 13, fill: 'rgba(225, 58, 22, 0.92)', stroke: '#ffe878', lineWidth: 1.8, shadow: true,
+      const pillY = Math.max(safe.top + 56, by - 46);
+      drawPill(ctx, bx - 48, pillY, 96, 25, {
+        radius: 12.5, fill: 'rgba(225, 58, 22, 0.94)', stroke: '#ffe878', lineWidth: 1.8, shadow: true,
       });
-      drawText(ctx, '点油桶引爆!', bx, by + 1, 86, 15, { font, maxSize: 12, minSize: 9, color: '#ffffff' });
+      drawText(ctx, '点油桶引爆!', bx, pillY + 12.5, 86, 15, { font, maxSize: 12, minSize: 9, color: '#ffffff' });
     }
 
     // Instant tactile screen ripple confirming exact tap point on the 3D battlefield
@@ -628,9 +634,14 @@ export function createView(canvas) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - prog);
       ctx.strokeStyle = model.tapRipple.color || '#38f6ff';
-      ctx.lineWidth = Math.max(1.5, 4.2 * (1 - prog));
+      ctx.lineWidth = Math.max(1.5, 4.4 * (1 - prog));
       ctx.beginPath();
-      ctx.arc(rx, ry, 14 + prog * 36, 0, Math.PI * 2);
+      ctx.arc(rx, ry, 14 + prog * 38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.max(1.0, 2.2 * (1 - prog));
+      ctx.beginPath();
+      ctx.arc(rx, ry, 6 + prog * 22, 0, Math.PI * 2);
       ctx.stroke();
       ctx.restore();
     }

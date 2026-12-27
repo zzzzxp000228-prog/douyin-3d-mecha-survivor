@@ -2,9 +2,17 @@
 
 面向 **抖音小站（移动端竖屏）** 打造的 Three.js r160 原创风格化 3D 肉鸽割草射击互动内容（荒野乱斗 / 弓箭传说 3D 手感），总包体约 **2.69 MB**（低于 4 MB 限额）。
 
-## 当前版本（v14）已实装核心特性
+## 当前版本（v15）已实装核心特性
 
-- **v14 封顶画质打磨 + 硬核动作难度重平衡（保留 v13.1 全部玩法架构、多关节动画、4页签营地与抖音小站合规项）**：
+- **v15 崩溃根治、外层互动手感打磨与全链路稳定性加固（保留 v14.3 全部 3D 美术、零 PMREM 4 点补光、硬核难度与 4 页签营地）**：
+  1. **根治外层第 2 次点击 P0 致命崩溃 & 全工程跨模块静态对齐**（`arena-stage.js`）：
+     - 在 `createArenaStage()` 返回对象中正式导出 `spawnComicExplosion` 与 `spawnScorchCrater`，彻底修复 `scenes/feed.js:255-256` 触发陨星轰爆时抛出 `TypeError: stage.spawnComicExplosion is not a function`；完成全工程跨模块方法调用与导出静态审计（`MISSING_EXPORTS: 0`）。
+  2. **外层 Feed 单击手感与油桶引导圈精准投影优化**（`scenes/feed.js` + `view.js`）：
+     - 统一直接引爆红油桶（`精准引爆!`）、连点 1/2/3 次（`黑洞聚怪!` / `陨星轰爆!` / `连锁雷爆!`）与底部必杀（`黑洞清屏!`）的爆炸/弹坑与 `5.5s` 油桶刷新反馈；
+     - 修正 `barrelHint` 世界坐标投影至红油桶几何中心（`y = 0.55`）并移除 `+28px` 硬编码偏移，金色双脉动环跨 DPR 死锁左红油桶中心，点击波纹升级为双环同心反馈。
+  3. **清零冗余 `AudioContext` 告警 & 场景切换状态清理**（`audio.js` + `scenes/detail.js`）：
+     - `audio.js` 全面切至 `dy.createInnerAudioContext()` 优先 + `HTMLAudioElement` 兜底，彻底移除冗余 `window.AudioContext / resume / suspend`，实现 `0` 条 `common.runtime-audio` / `AudioContext` 告警；`scenes/detail.js` `unmount()` 补全 `ultMeteors / joyDx / joyDz` 状态清理，确保 Feed ↔ Detail 往返零残留。
+- **v14 封顶画质打磨 + 硬核动作难度重平衡（已完整保留）**：
   1. **主角机甲 `hero_mecha` 补齐 v13 同级精雕**（Blender 4.2 + `character-3d` 四向正交验货 + `512×512` POT Cycles `Standard` 烘焙 `tex_hero_mecha.jpg`）：
      - 完整保留 12 个 `Part_*` 非蒙皮关节与 5 个 `Mat_*` 换肤材质槽（兼容 4 套皮肤 `vanguard / inferno / phantom / valkyrie` 干净换色），新增锐利战甲倒角、双目发光战术面罩与金饰 V 角、能量导槽肩甲、带散热鳍片与枪口制退器的双联脉冲步枪、4 片百叶散热喷气背包及六边形星核反应炉。
   2. **地表去平铺宏观着色器（零包体增量）**（`arena-stage.js` `v14-world-floor`）：
@@ -129,10 +137,11 @@ $zip = "$proj\.douyin-interact-bridge-cli\douyin-interact-content.zip"
 & $cli preview $zip --scene feed --no-open
 ```
 
-4. **当前已验证基线（v14）**：
-   - `check` 与 `pack`：`ok: true`、`errors: []`、`ios_high_performance_mode: true`、`ios_high_performance_mode_plus: true`；包体 `2,815,621` 字节（约 **2.69 MB**，远低于 `3.2 MB` 目标与 `4.00 MB` 红线；23 张贴图 100% 为 2 的幂 POT、零 `.webp`，`fonts/NotoSansSC-Subset.ttf` 已同步重建 `296,464` 字节）。其余告警均为 Three.js r160 / Web SDK 静态扫描基线提示，无业务 Canvas2D 报错。
-   - Chrome 159 双 DPR（1×/2×）无头自检（`feed` 与 `detail` 独立冷启动）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`（Feed DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 0.997` / `luma_mean: 153.8` / `luma_std: 53.8` / 首可交互帧 `1474 ms`；Detail DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 0.999` / `luma_mean: 159.2` / `luma_std: 44.3` / 首可交互帧 `1237 ms`）；已肉眼复核 `feed` 与 `detail` DPR2 实机图。
-   - **尚未执行**：抖音 APP 真机扫码/调试验收、平台 `upload` 与 `publish`（目标账号「啤酒肚老头」，待玩法打磨满意后再由用户确认上传发布）。
+4. **当前已验证基线（v15）**：
+   - `check` 与 `pack`：`ok: true`、`errors: []`、`warnings: 11`（`0` 条 `common.runtime-audio` / `AudioContext` 告警）、`ios_high_performance_mode: true`、`ios_high_performance_mode_plus: true`；包体 `2,815,960` 字节（约 **2.69 MB**，远低于 `4.00 MB` 红线；23 张贴图 100% 为 2 的幂 POT、零 `.webp`、零 `SkinnedMesh`、零缺字）。
+   - Chrome 159 双 DPR（1×/2×）无头冷启动自检（`feed` 与 `detail`）：均 `ok: true`、`errors: []`、`startup: "passed"`、`stability: "passed"`、`screen_painted: true`（Feed 首可交互帧 `551 ms`，DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 0.999` / `luma_mean: 136.2` / `luma_std: 50.2`；Detail 首可交互帧 `477 ms`，DPR2 `non_black_ratio: 0.999` / `center_non_black_ratio: 1.0` / `luma_mean: 153.2` / `luma_std: 41.3`）。
+   - Chrome 159 双 DPR（1×/2×）全链路交互专项回归：覆盖 Feed 初始油桶引导圈对齐 → 连续 5 次单击（左红油桶 `精准引爆!` / `黑洞聚怪!` / `陨星轰爆!` / `连锁雷爆!` / 底部 `黑洞清屏!`）→ 点击 `开始割草 · 三选一进化` 进入 Detail → 右移摇杆 + 冲刺 + 战备营地 4 页签（`出征/强化/悬赏/图鉴`）切换与恢复，全程 `0 pageerror`、`0 console.error`、`0 AudioContext` 告警，并已肉眼复核 DPR2 实机图。
+   - **尚未执行**：抖音 APP 真机扫码/调试验收、平台 `upload` 与 `publish`（目标账号「啤酒肚老头」，待用户确认后再执行上传发布）。
 
 ## 下一步可继续扩展的方向（供接力 AI 参考）
 

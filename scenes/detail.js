@@ -1088,7 +1088,10 @@ export function createDetail({ state, stage, audio, view, cloud, refreshHud }) {
     popups = [];
     rollerBombs = [];
     bossHazards = [];
+    ultMeteors = [];
     bossBeam = null;
+    joyDx = 0;
+    joyDz = 0;
   }
 
   function cancel() {

@@ -3332,6 +3332,8 @@ export function createArenaStage(view) {
     spawnDebrisBurst,
     spawnImpactSpark,
     spawnShockRing,
+    spawnComicExplosion,
+    spawnScorchCrater,
     spawnMeteorStrike,
     spawnTelegraphRing,
     spawnDashLane,
